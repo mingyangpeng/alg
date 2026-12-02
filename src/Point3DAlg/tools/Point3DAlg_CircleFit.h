@@ -53,9 +53,18 @@ struct POINT3DALG_EXPORT Point3DAlg_CircleFitResult {
     Point3DAlg_CircleFitResult();
 };
 
-/// 单簇圆拟合核心（XY 平面内；xy 为 x,y 交替 SoA，count 点）。
-/// 独立暴露：调用方已有轮廓点/边缘点时直接用，不必走切片。
-/// valid=false = 点数<3/退化/半径越界/rms 超限（out 仍带已算数据供诊断）。
+/// 单簇圆拟合核心（XY 平面内），长度单位 mm。
+/// 独立暴露：调用方已有轮廓点/边缘点时直接用，不必走高度切片。
+/// [in]  xy           double 数组，长度 2*count，按 x0,y0,x1,y1,... 交替存放（mm）
+/// [in]  count        点数，必须 >= 3（Kåsa 3x3 法方程至少需要 3 点）
+/// [in]  mad_factor   残差修剪倍数（无量纲，默认 3.0；剔除 |残差−中位数| 超限点）
+/// [in]  iterations   修剪重拟合轮数（次，默认 3；<=0 按 1 轮执行）
+/// [in]  radius_min   半径合理下限（mm，默认 0.05）
+/// [in]  radius_max   半径合理上限（mm，默认 50，须 >= radius_min）
+/// [in]  rms_max      拟合残差 RMS 上限（mm，默认 0.02；超出判 invalid）
+/// [out] out          先重置为默认结构再写入；失败时保留已算数据供诊断
+/// 返回 true = 拟合通过有效性检查；false = xy 为 NULL / count < 3 / 法方程退化 /
+///        半径越界 / rms 超限。out.valid 与返回值一致，调用方直接读 out.valid 即可。
 POINT3DALG_EXPORT bool Point3DAlg_FitCircle2D(const double* xy, int count,
                                               double mad_factor, int iterations,
                                               double radius_min, double radius_max,
@@ -63,8 +72,20 @@ POINT3DALG_EXPORT bool Point3DAlg_FitCircle2D(const double* xy, int count,
                                               Point3DAlg_CircleFitResult& out);
 
 /// 高度切片圆/孔位检测：z ∈ [z_low, z_high] 切片 → 聚类 → 逐簇圆拟合。
-/// [out] circles 按簇点数降序；valid=false 的簇同样保留（含失败原因数据）。
-/// 返回：检出簇总数（含无效）；-1 参数非法；0 无切片点/无簇。
+/// [in]  cloud      输入点云（mm），ConstPtr 非空；NaN 点被跳过
+/// [in]  z_low      切片高度下限（mm，含端点）
+/// [in]  z_high     切片高度上限（mm，含端点），须 >= z_low
+/// [in]  params     cluster_tolerance（mm，须 >0）、min_points、radius_min/max（mm）、
+///                 mad_factor、iterations、rms_max（mm）
+/// [out] circles    先清空再写入，按簇点数降序；valid=false 的簇同样保留
+///                  （含失败数据供诊断）
+/// 返回：>=0 检出的簇总数（含 valid=false 的簇）；-1 参数非法（cloud 为空 /
+///        z_low > z_high / cluster_tolerance <= 0）；0 无切片点或无簇。
+/// 调用示例：
+///   Point3DAlg_CircleFitParams p;   // 默认 cluster_tolerance=0.2mm, min_points=20
+///   std::vector<Point3DAlg_CircleFitResult> cs;
+///   int n = Point3DAlg_DetectCircles(cloud, 1.0, 1.5, p, cs);
+///   // cs[i].center[0/1] = 孔心 XY(mm)；cs[i].radius*2 = 孔径(mm)，仅 valid=true 可信
 POINT3DALG_EXPORT int Point3DAlg_DetectCircles(
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloud,
     double z_low, double z_high,

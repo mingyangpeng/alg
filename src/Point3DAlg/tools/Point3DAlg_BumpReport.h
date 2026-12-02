@@ -34,9 +34,11 @@ struct POINT3DALG_EXPORT Point3DAlg_BumpReportParams {
     double cluster_tolerance;   // 聚类连通距离 mm（默认 0.25；须 > 冠直径）
     int    min_points;          // 每簇最少点数（默认 8）
     // 截面切片
-    double depth_ratio;         // 截面深度（距球顶比例，默认 0.35）。
-                                // 纯球冠的 z 范围是 [顶, 冠底]——"半高"可能低于冠底
-                                // 而无截面；距顶比例恒在冠内
+    double depth_ratio;         // 截面深度（距球顶的比例，无量纲，默认 0.35；
+                                //   取值须在 (0,1)，超出时按 0.35 处理）。
+                                //   截面 z = apex_z − depth_ratio × height。
+    //   球冠只覆盖 [顶, 冠底] 的 z 范围：按 height 算出的截面 z 低于冠底时
+    //   该截面无点（取 0.5 即"半高"时会出现），按距顶比例取值保证截面落在冠内
     double half_band;           // 切片带半宽 mm（默认 0.02；过小点太少、过大偏离截面）
     // 圆拟合
     double circle_mad_factor;   // 残差修剪因子（默认 3.0）
@@ -93,10 +95,18 @@ struct POINT3DALG_EXPORT Point3DAlg_BumpReportStats {
     Point3DAlg_BumpReportStats();
 };
 
-/// bump 全参数量测报表。
-/// [out] entries  按 apex (x, y) 升序（帧间稳定对应）
-/// [out] stats    汇总（可为 nullptr）
-/// 返回 false = 云空 / 未检出 bump（与 DomeFit 失败语义一致）。
+/// bump 全参数量测报表（高度 + 截面直径 + 共面性偏差 + NG 位），长度单位 mm。
+/// [in]  cloud    输入点云（mm），非空；NaN 点在装箱阶段跳过
+/// [in]  params   全部字段生效：DomeFit 透传 height_threshold / cluster_tolerance /
+///                min_points；截面 depth_ratio（无量纲）/ half_band（mm）；
+///                圆拟合 circle_mad_factor（无量纲）/ circle_rms_max（mm）；
+///                NG 上下限 height_min/height_max/diameter_min/diameter_max（mm，
+///                <=0 表示不判该位）；名义网格 nominal_pitch_x/nominal_pitch_y/
+///                nominal_origin_x/nominal_origin_y/pos_threshold（mm）
+/// [out] entries  先清空再写入，按 apex (x, y) 升序（帧间稳定对应）
+/// [out] stats    可为 nullptr；非 NULL 时先重置为默认值再写入
+/// 返回 true = 至少检出 1 个 bump；false = cloud 为 NULL / 云空 / DomeFit 失败
+///        （未检出有效 bump）。
 POINT3DALG_EXPORT bool Point3DAlg_BumpReport(
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloud,
     const Point3DAlg_BumpReportParams& params,

@@ -55,13 +55,19 @@ struct POINT3DALG_EXPORT Point3DAlg_CloudDiffResult {
     Point3DAlg_CloudDiffResult();
 };
 
-/// 高度差对比。
-/// [in]  cloudA         基准点云
-/// [in]  cloudB         被测点云
-/// [out] out            统计
-/// [out] out_diff_cloud 可为 nullptr；否则追加点云（每格一点：x=格中心 x、
-///                      y=格中心 y、z=diff），供宿主伪彩查看 NG 分布
-/// 返回 false = 云空 / 共同格数为 0。
+/// 高度差对比（长度单位 mm）；diff = zB − zA，正值表示被测高于基准。
+/// [in]  cloudA    基准点云（mm），ConstPtr 非空；NaN 点被跳过
+/// [in]  cloudB    被测点云（mm），ConstPtr 非空；NaN 点被跳过
+/// [in]  params    cell_size（栅格边长 mm，须 >0）、min_points_per_cell（格最少点数）、
+///                diff_threshold（超差阈值 mm，<=0 时只统计不判超差）、
+///                align_search（XY 粗对齐搜索半径 mm，0 = 不对齐）
+/// [out] out       先重置为默认结构再写入：cells（共同格数）、mean/sigma/max_abs/
+///                max_pos/max_neg（差值统计 mm）、over_count/over_ratio（超差）、
+///                aligned/aligned_dx/aligned_dy（是否对齐及施加于 B 的平移 mm）
+/// [out] out_diff_cloud 可为 nullptr；否则先清空再写入（每格一点：x=格中心 x、
+///                y=格中心 y、z=diff，单位 mm），供宿主伪彩查看 NG 分布
+/// 返回 true = 对比成功；false = cloudA / cloudB 为 NULL 或空云 / cell_size<=0 /
+///        共同格数为 0。失败时 out 为默认结构、out_diff_cloud 为空。
 POINT3DALG_EXPORT bool Point3DAlg_CloudDiff(
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloudA,
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloudB,

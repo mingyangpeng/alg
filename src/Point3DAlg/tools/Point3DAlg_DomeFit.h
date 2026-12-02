@@ -11,8 +11,8 @@
 //   * 全确定性：基面用迭代修剪最小二乘平面、球用代数法闭式解，
 //     不用 RANSAC——同一输入永远同一输出，便于回归比对；
 //   * 聚类复用 shapely::CloudProcessor::segmentEuclideanCluster（欧式聚类）；
-//   * apex 比取最高点稳：单点噪声被球拟合平均掉（网格点云顶点可能
-//     正好没有采样在几何最高处）。
+//   * apex 比取最高点稳：单点噪声被球拟合平均掉（网格点云顶点不保证
+//     落在几何最高处，取最高点会低估高度且受单点噪声支配）。
 //
 // 算法链路（已在 moi_wafer.ply 上用等价 Python 脚本验证）：
 //   1. 稳健基面：对全点云做 z = a·x + b·y + c 的迭代修剪最小二乘
@@ -83,18 +83,33 @@ struct POINT3DALG_EXPORT Point3DAlg_DomeBase {
 // =====================================================================
 
 /// 拟合基面（不分离 bump，单独暴露便于诊断）。
-/// 返回 false = 点数 < 10 或平面退化（法向无法确定）。
+/// [in]  cloud    输入点云（mm），ConstPtr 非空，点数 >= 10；NaN 点不参与拟合
+/// [in]  params   生效字段：base_mad_factor（修剪倍数）、base_iterations（迭代轮数）
+/// [out] out_base 输出基面：法向（单位向量）、平面常数 d、内点残差 RMS sigma（mm）、
+///                内点数；仅在返回 true 时有效
+/// 返回 true = 拟合成功；false = cloud 为 NULL / 点数 < 10 / 平面退化（法向无法确定），
+///        此时 out_base 内容未定义，调用方不得使用。
 POINT3DALG_EXPORT bool Point3DAlg_DomeFitBase(
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloud,
     const Point3DAlg_DomeFitParams& params,
     Point3DAlg_DomeBase& out_base);
 
 /// 拱形球顶 bump 拟合主入口：基面 → 高度分离 → 聚类 → 每簇球拟合。
-/// [in]  cloud   输入点云（建议已去掉 NaN；网格点云或散点均可）
-/// [out] bumps   每个 bump 的拟合结果（含失败簇，valid=false）
-/// [out] out_base 基面结果（可为 nullptr = 不需要）
-/// 返回：false = 输入非法 / 基面失败 / 无任何 bump 簇。
-/// 注：结果按簇点数降序排列（大 bump 在前）。
+/// [in]  cloud    输入点云（mm），ConstPtr 非空且点数 >= 10；网格点云或散点均可；
+///                高度分离阶段跳过 NaN 点
+/// [in]  params   全部字段生效：height_threshold（mm）、cluster_tolerance（mm）、
+///                min_points、base_mad_factor、base_iterations、sphere_mad_factor、
+///                max_radius（mm）、min_radius（mm）、max_fit_rms（mm）
+/// [out] bumps    先清空再写入：每个候选簇一项（含失败簇 valid=false，供诊断），
+///                按簇点数降序排列（大 bump 在前）
+/// [out] out_base 可为 nullptr = 不需要；非 NULL 时写入基面结果
+/// 返回 true = 至少检出 1 个 valid bump；false = cloud 为 NULL / 点数 < 10 /
+///        基面拟合失败 / 无高度超阈值的点 / 无有效簇。
+/// 调用示例：
+///   Point3DAlg_DomeFitParams p;          // 默认构造取 0.02mm / 0.12mm / 8 点等默认值
+///   std::vector<Point3DAlg_DomeBump> bumps;
+///   bool ok = Point3DAlg_DomeFit(cloud, p, bumps);
+///   if (ok) { auto st = Point3DAlg_DomeStatsOf(bumps); }  // st.mean = 高度均值 mm
 POINT3DALG_EXPORT bool Point3DAlg_DomeFit(
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloud,
     const Point3DAlg_DomeFitParams& params,
@@ -119,6 +134,10 @@ struct POINT3DALG_EXPORT Point3DAlg_DomeStats {
     Point3DAlg_DomeStats();
 };
 
+/// 高度统计（CPK 用）：只统计 valid=true 的 bump，全部高度单位 mm。
+/// [in] bumps  DomeFit 的输出；valid=false 的项被忽略
+/// 返回：统计结构；无有效 bump 时返回 count=0 且其余字段全为 0 的默认结构；
+///       有效 bump 数 < 4 时 fit_sigma / fit_p / fit_q 保持 0（不做拟合面）。
 POINT3DALG_EXPORT Point3DAlg_DomeStats Point3DAlg_DomeStatsOf(
     const std::vector<Point3DAlg_DomeBump>& bumps);
 
@@ -147,9 +166,14 @@ struct POINT3DALG_EXPORT Point3DAlg_BumpCompareResult {
     Point3DAlg_BumpCompareResult();
 };
 
-/// 基准/被测 bump 集一对一匹配 + 高度差 NG 判定。
-/// 只取 valid bump；XY 最近贪心一对一（同 ref 冲突取距离更小者）。
-/// 返回 false = 两组全空。
+/// 基准/被测 bump 集一对一匹配 + 高度差 NG 判定（高度单位 mm）。
+/// 只取 valid bump；XY 最近贪心一对一（同一 ref 被多个 test 命中时取距离更小者）。
+/// [in]  ref    基准 bump 集（一般来自金标准扫描的 DomeFit 结果）
+/// [in]  test   被测 bump 集；高度差 dh = h_test − h_ref（正 = 被测偏高）
+/// [in]  params match_radius（XY 匹配半径 mm）、ng_threshold（高度偏差 NG 阈值 mm）
+/// [out] out    先重置为默认结构再写入：matched/ng_count 等计数、dh_* 统计（mm）、
+///              diff_xy（配对 apex XY，x,y 交替）、diff_h（高度差 mm）、diff_ng（1/0）
+/// 返回 true = 至少一组含有效 bump；false = ref 与 test 全部为 valid=false 或为空。
 POINT3DALG_EXPORT bool Point3DAlg_BumpCompare(
     const std::vector<Point3DAlg_DomeBump>& ref,
     const std::vector<Point3DAlg_DomeBump>& test,

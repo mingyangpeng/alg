@@ -46,13 +46,20 @@ struct POINT3DALG_EXPORT Point3DAlg_ProfileResult {
     Point3DAlg_ProfileResult();
 };
 
-/// 轮廓剖面提取。
-/// [in]  cloud        点云（mm，z 为高度向）
-/// [in]  x0,y0,x1,y1  线段两端点（XY）
-/// [out] out          统计
-/// [out] out_profile  可为 nullptr；否则追加剖面点列：每格 2 个 float
+/// 轮廓剖面提取（长度单位 mm）。
+/// [in]  cloud        点云（mm，z 为高度向），ConstPtr 非空；NaN 点被跳过
+/// [in]  x0,y0        线段起点 XY（mm）
+/// [in]  x1,y1        线段终点 XY（mm）；(x0,y0) != (x1,y1)
+/// [in]  params       band = 带半宽（mm，须 >0）、bin_size = 弧长分格（mm，须 >0）、
+///                    min_points_per_bin = 每格最少点数（0 按 1 处理）
+/// [out] out          统计：length（线段长 mm）、z_min/z_max（mm）、
+///                    s_at_min/s_at_max（弧长 mm）、max_step（相邻格 z 跳变 mm）、
+///                    s_at_step（跳变位置弧长 mm）、points/used_points（格数/点数）
+/// [out] out_profile  可为 nullptr；否则先清空再写入剖面点列：每格 2 个 float
 ///                    （s=弧长 mm，z=格内 z 中位数），按 s 升序
-/// 返回 false = 云空 / 线段长度 0 / 参数非法 / 带内无点。
+/// 返回 true = 提取成功；false = cloud 为 NULL / 云空 / 线段长度平方 <= 1e-12 mm² /
+///        参数非法（band<=0 或 bin_size<=0）/ 带内无点。
+/// 注：max_step 对噪声敏感（≈√2×点云噪声），台阶判定应设工程阈值（如 > 0.1mm）。
 POINT3DALG_EXPORT bool Point3DAlg_Profile(
     const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& cloud,
     double x0, double y0, double x1, double y1,

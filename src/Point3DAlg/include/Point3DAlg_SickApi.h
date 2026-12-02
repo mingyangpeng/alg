@@ -33,6 +33,29 @@
 //     sick_raw 节点读图覆盖，GetSickInfo / GetSickRowY 无节点）；
 //   StitchQuality —— A 类未直连节点化（comui 有一次性编排节点
 //     alg.point3d.sick_quality 封装，句柄不跨节点）；GetFovBoxes —— A 类未节点化。
+//
+// 典型调用顺序（C++ 宿主；错误码口径见文件头）：
+//   Point3DAlg_SickConfig cfg;
+//   char err[256];
+//   if (Point3DAlg_LoadSickConfig(NULL, NULL, &cfg, err, (int)sizeof(err)) != 0) { ... }
+//   Point3DAlg_SickReaderH h = Point3DAlg_CreateSickReader(&cfg);
+//   if (!h) { ... }
+//   // 双相机路径列表；frame=-1 读全部帧；recipe/common 传 NULL = 沿用句柄当前 cfg
+//   int rc = Point3DAlg_LoadRawInto(h, "Z:/ScanImage/3D;Z:/ScanImage/3D-2",
+//                                   -1, NULL, NULL);
+//   if (rc == 0) {
+//       int w = 0, devices = 0, has_int = 0;
+//       long long rows = 0, sr = 0, sc = 0;
+//       Point3DAlg_GetSickInfo(h, &w, &rows, &sr, &sc, &devices, &has_int);
+//       double* row_y = NULL; int n_y = 0;
+//       Point3DAlg_GetSickRowY(h, &row_y, &n_y);   // row_y 用 FreeBuffer 释放
+//   }
+//   Point3DAlg_FreeSickReader(h);   // 释放后 h 立即失效，不可重复 Free
+//
+// 接口选择（按需求直达，无需顺序调用全部查询）：
+//   尺寸/相机数/强度有无 → GetSickInfo；每行中心 Y(mm) → GetSickRowY；
+//   原始 uint16 高度图 + 编码器 → GetSickRaw；uint8 强度图 + 逐点强度 → GetSickIntensity；
+//   多相机拼接质量统计 → StitchQuality；FOV 矩形坐标 → GetFovBoxes。
 
 #include "AlgExport.h"
 #include "Point3DAlg_SickReader.h"   // Point3DAlg_SickConfig / StitchQualityResult

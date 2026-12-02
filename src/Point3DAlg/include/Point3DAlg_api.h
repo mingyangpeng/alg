@@ -251,7 +251,26 @@ POINT3DALG_EXPORT void Point3DAlg_FreeCloud(Point3DAlg_PointCloud* cloud);
  *      返回 nullptr，本层不再细分）；MESH 时另含网格无有效顶点/无有效面；
  *   -3 type 不是 0/1/2/3；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // type=0 加载 PCD（delimiter 传 NULL）
+ *   Point3DAlg_PointCloud cloud0 = {0};
+ *   int r0 = Point3DAlg_LoadCloud("scan.pcd", 0, NULL, &cloud0);
+ *   Point3DAlg_FreeCloud(&cloud0);
+ *   // type=1 加载 PLY
+ *   Point3DAlg_PointCloud cloud1 = {0};
+ *   int r1 = Point3DAlg_LoadCloud("scan.ply", 1, NULL, &cloud1);
+ *   Point3DAlg_FreeCloud(&cloud1);
+ *   // type=2 加载 TXT，分隔符逗号（传空串 = 按连续空白切分）
+ *   Point3DAlg_PointCloud cloud2 = {0};
+ *   int r2 = Point3DAlg_LoadCloud("scan.txt", 2, ",", &cloud2);
+ *   Point3DAlg_FreeCloud(&cloud2);
+ *   // type=3 加载 MESH（.obj/.stl/带面 .ply 按扩展名分派，取顶点为点云）
+ *   Point3DAlg_PointCloud cloud3 = {0};
+ *   int r3 = Point3DAlg_LoadCloud("part.stl", 3, NULL, &cloud3);
+ *   Point3DAlg_FreeCloud(&cloud3);
+ */
 POINT3DALG_EXPORT int Point3DAlg_LoadCloud(const char* path, int type,
                                            const char* delimiter,
                                            Point3DAlg_PointCloud* out);
@@ -285,7 +304,17 @@ POINT3DALG_EXPORT int Point3DAlg_LoadCloud(const char* path, int type,
  *   -1 path/cloud 为 NULL、path 空串、空点云（xyz NULL 或 count<=0）；
  *   -2 写文件失败（路径不存在/无权限/磁盘满）或格式器拒绝；
  *   -3 type 不是 0/1/2；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // cloud 为已有点云；type=0 写 PCD（恒二进制，binary 传 0 被忽略）
+ *   int r0 = Point3DAlg_SaveCloudEx("out.pcd", 0, &cloud, 0);
+ *   // type=1 写 PLY：binary=1 二进制 / binary=0 ASCII（仅 PLY 生效）
+ *   int r1 = Point3DAlg_SaveCloudEx("out_binary.ply", 1, &cloud, 1);
+ *   int r2 = Point3DAlg_SaveCloudEx("out_ascii.ply", 1, &cloud, 0);
+ *   // type=2 写 TXT（恒文本，单空格分隔，binary 传 0 被忽略）
+ *   int r3 = Point3DAlg_SaveCloudEx("out.txt", 2, &cloud, 0);
+ */
 POINT3DALG_EXPORT int Point3DAlg_SaveCloudEx(const char* path, int type,
                                              const Point3DAlg_PointCloud* cloud,
                                              int binary /*0=ASCII 1=二进制（仅 PLY 生效）*/);
@@ -413,7 +442,24 @@ POINT3DALG_EXPORT int Point3DAlg_SaveCloudEx(const char* path, int type,
  *   -2 method 越界之外的空结果（滤波后 0 点，如全部被剔除）；
  *   -3 method 不是 0~13、param_count 与布局表不符、参数值非法（见上表逐项）；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // method 0 体素下采样：leaf=0.5，min_points=2
+ *   double p0[] = {0.5, 2.0};
+ *   int r0 = Point3DAlg_FilterCloud(&in, 0, p0, 2, &out);
+ *   // method 4 剔除非有限点：无参数，params 传 NULL、param_count=0
+ *   int r1 = Point3DAlg_FilterCloud(&in, 4, NULL, 0, &out);
+ *   // method 8 半径离群剔除：radius=0.5，min_neighbors=10
+ *   double p8[] = {0.5, 10.0};
+ *   int r8 = Point3DAlg_FilterCloud(&in, 8, p8, 2, &out);
+ *   // method 11 复合条件去除：op=0(AND)，x∈[-10,10]，y∈[-10,10]，z∈[0,100]
+ *   double p11[] = {0.0, -10.0, 10.0, -10.0, 10.0, 0.0, 100.0};
+ *   int r11 = Point3DAlg_FilterCloud(&in, 11, p11, 7, &out);
+ *   // method 12 中值滤波：window=5（偶数自动 +1）
+ *   double p12[] = {5.0};
+ *   int r12 = Point3DAlg_FilterCloud(&in, 12, p12, 1, &out);
+ */
 POINT3DALG_EXPORT int Point3DAlg_FilterCloud(const Point3DAlg_PointCloud* in, int method,
                                              const double* params, int param_count,
                                              Point3DAlg_PointCloud* out);
@@ -473,7 +519,22 @@ POINT3DALG_EXPORT int Point3DAlg_FilterCloud(const Point3DAlg_PointCloud* in, in
  *   -2 空结果（裁剪/提取后 0 点，如盒外全空、ROI 内无点）；
  *   -3 method 不是 0~4、索引越界、params 数量或取值不符（见上表逐项）；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // method 0 按索引提取：提取第 0/1/2 号点，无 params
+ *   int idx[] = {0, 1, 2};
+ *   int r0 = Point3DAlg_ExtractCloud(&in, 0, idx, 3, NULL, 0, &out);
+ *   // method 2 AABB 盒裁剪：min=(-10,-10,0)，max=(10,10,100)，无 indices
+ *   double box[] = {-10.0, -10.0, 0.0, 10.0, 10.0, 100.0};
+ *   int r2 = Point3DAlg_ExtractCloud(&in, 2, NULL, 0, box, 6, &out);
+ *   // method 3 有向盒裁剪：中心原点、半长 (10,10,10)、单位旋转矩阵
+ *   double obb[] = {0,0,0, 10,10,10, 1,0,0, 0,1,0, 0,0,1};
+ *   int r3 = Point3DAlg_ExtractCloud(&in, 3, NULL, 0, obb, 15, &out);
+ *   // method 4 多边形 ROI：三角形 (0,0)-(10,0)-(10,10)，param_count=2×顶点数
+ *   double poly[] = {0,0, 10,0, 10,10};
+ *   int r4 = Point3DAlg_ExtractCloud(&in, 4, NULL, 0, poly, 6, &out);
+ */
 POINT3DALG_EXPORT int Point3DAlg_ExtractCloud(const Point3DAlg_PointCloud* in, int method,
                                               const int* indices, int indices_count,
                                               const double* params, int param_count,
@@ -546,7 +607,22 @@ POINT3DALG_EXPORT int Point3DAlg_ExtractCloud(const Point3DAlg_PointCloud* in, i
  *      或含非有限分量（NaN/Inf 轴与零向量同样产出垃圾点云，本层按参数
  *      非法拦截）、rotate 的 angle 非有限；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // method 0 应用 4x4 矩阵（行主序，平移 tx=1,ty=2,tz=3）
+ *   double m[] = {1,0,0,1, 0,1,0,2, 0,0,1,3, 0,0,0,1};
+ *   int r0 = Point3DAlg_TransformCloud(&in, 0, m, 16, &out);
+ *   // method 1 平移：dx=1, dy=2, dz=3
+ *   double p1[] = {1.0, 2.0, 3.0};
+ *   int r1 = Point3DAlg_TransformCloud(&in, 1, p1, 3, &out);
+ *   // method 2 绕轴旋转：绕 Z 轴转 90°（弧度，右手系）
+ *   double p2[] = {0.0, 0.0, 1.0, 1.5707963267948966};
+ *   int r2 = Point3DAlg_TransformCloud(&in, 2, p2, 4, &out);
+ *   // method 6 投影到平面：z=0（a=0,b=0,c=1,d=0）
+ *   double p6[] = {0.0, 0.0, 1.0, 0.0};
+ *   int r6 = Point3DAlg_TransformCloud(&in, 6, p6, 4, &out);
+ */
 POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in, int method,
                                                 const double* params, int param_count,
                                                 Point3DAlg_PointCloud* out);
@@ -693,10 +769,32 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
  *   -2 拟合失败/无局内点/退化（点数不足、投影点共线、圆锥不收敛、
  *      环面剔除非有限点后 <8 点或精化后内点 <8、stick 内点 <3 或方向
  *      退化、椭球剔除非有限点后 <9 点/无正定候选/精化后仍退化等）；
- *   -3 method/fit 不是 0~10、distance_threshold<=0、out_coeffs 为 NULL 或
- *      coeffs_capacity 不足（*out_inlier_count = 所需系数长度，两段式回填）；
+ *   -3 method 不是 0~11、fit 不是 0~2（method 11 时 0=LTS/1=MAD_TRIM/2=MM；
+ *      其余 method 的 fit 映射见上表）、distance_threshold<=0（method 11
+ *      允许 0，取 3×scale 自适应）、out_coeffs 为 NULL 或 coeffs_capacity
+ *      不足（*out_inlier_count = 所需系数长度，两段式回填）；
  *   -4 内存分配失败（出参全部保持 NULL/0，不承载任何有效数据）；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // 两段式第一段：capacity=0 查所需系数长度，返回 -3 且 need 回填为 4
+ *   int need = 0;
+ *   Point3DAlg_FitModel(&in, 0, 0, 0.05, NULL, 0, NULL, &need);
+ *   double coeffs[4] = {0};
+ *   int* inliers = NULL;
+ *   int inlier_count = 0;
+ *   // method 0 平面：fit=0 RANSAC，阈值 0.05，系数 [a,b,c,d]
+ *   int r0 = Point3DAlg_FitModel(&in, 0, 0, 0.05, coeffs, need, &inliers, &inlier_count);
+ *   Point3DAlg_FreeBuffer(inliers);
+ *   // method 1 球：fit=0 RANSAC，系数 [cx,cy,cz,r]（同样 4 值）
+ *   inliers = NULL;
+ *   int r1 = Point3DAlg_FitModel(&in, 1, 0, 0.05, coeffs, need, &inliers, &inlier_count);
+ *   Point3DAlg_FreeBuffer(inliers);
+ *   // method 11 稳健平面：fit=2 选 MM 估计器，阈值 0 取 3×scale 自适应
+ *   inliers = NULL;
+ *   int r11 = Point3DAlg_FitModel(&in, 11, 2, 0.0, coeffs, need, &inliers, &inlier_count);
+ *   Point3DAlg_FreeBuffer(inliers);
+ */
 POINT3DALG_EXPORT int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
                                           double distance_threshold,
                                           double* out_coeffs, int coeffs_capacity,
@@ -805,7 +903,31 @@ POINT3DALG_EXPORT int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int m
  *      图割 0 前景点）；
  *   -3 method 不是 0~7、param_count 与布局表不符、参数值非法（见上表）；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   Point3DAlg_PointCloud* segs = NULL;
+ *   int nseg = 0;
+ *   // method 0 主平面分割：distance_threshold=0.05，恒 2 段
+ *   double p0[] = {0.05};
+ *   int r0 = Point3DAlg_SegmentCloud(&in, 0, p0, 1, &segs, &nseg);
+ *   Point3DAlg_FreeClouds(segs, nseg);
+ *   // method 1 欧式聚类：tolerance=0.2，min_size=10，max_size=1000000
+ *   double p1[] = {0.2, 10.0, 1000000.0};
+ *   segs = NULL;
+ *   int r1 = Point3DAlg_SegmentCloud(&in, 1, p1, 3, &segs, &nseg);
+ *   Point3DAlg_FreeClouds(segs, nseg);
+ *   // method 5 条件欧氏聚类：容差=0.2，min=10，max=1000000，最大高度差=1.0
+ *   double p5[] = {0.2, 10.0, 1000000.0, 1.0};
+ *   segs = NULL;
+ *   int r5 = Point3DAlg_SegmentCloud(&in, 5, p5, 4, &segs, &nseg);
+ *   Point3DAlg_FreeClouds(segs, nseg);
+ *   // method 6 地面分割 PMF：窗口=20，坡度=1，初始=0.5，最大=3，cell=1
+ *   double p6[] = {20.0, 1.0, 0.5, 3.0, 1.0};
+ *   segs = NULL;
+ *   int r6 = Point3DAlg_SegmentCloud(&in, 6, p6, 5, &segs, &nseg);
+ *   Point3DAlg_FreeClouds(segs, nseg);
+ */
 POINT3DALG_EXPORT int Point3DAlg_SegmentCloud(const Point3DAlg_PointCloud* in, int method,
                                               const double* params, int param_count,
                                               Point3DAlg_PointCloud** out_segments,
@@ -856,7 +978,18 @@ POINT3DALG_EXPORT void Point3DAlg_FreeClouds(Point3DAlg_PointCloud* segments, in
  *      resolution<=0；OctreeBoxSearch：box 逐维 min>=max；
  *      OctreeChangeDetection：min_resolution<=0；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   double q[3] = {1.0, 2.0, 3.0};
+ *   int* idx = NULL;
+ *   float* dists = NULL;
+ *   int hit = 0;
+ *   // 查询点 (1,2,3) 的 10 个最近邻，out_indices/out_dists 按距离升序
+ *   int r = Point3DAlg_KnnSearch(&cloud, q, 10, &idx, &dists, &hit);
+ *   // 一次调用同时释放索引与距离两个缓冲
+ *   Point3DAlg_FreeSearchResult(idx, dists);
+ */
 POINT3DALG_EXPORT int Point3DAlg_KnnSearch(const Point3DAlg_PointCloud* in,
                                            const double query[3], int k,
                                            int** out_indices, float** out_dists, int* out_count);
@@ -1031,7 +1164,22 @@ POINT3DALG_EXPORT void Point3DAlg_FreeSearchResult(int* indices, float* dists);
  *      out_values 为 NULL 或 values_capacity 不足（*out_value_count = 所需
  *      长度，两段式回填）；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   double vals[32] = {0};
+ *   int need = 0;
+ *   // method 0 AABB：无参数，输出 6 值 [minx,miny,minz,maxx,maxy,maxz]
+ *   int r0 = Point3DAlg_MeasureCloud(&in, NULL, 0, NULL, 0, vals, 32, &need);
+ *   // method 4 逐点到目标云最近距离：other 必填，输出 N 个距离（此处 in 为 32 点）
+ *   int r4 = Point3DAlg_MeasureCloud(&in, &target, 4, NULL, 0, vals, 32, &need);
+ *   // method 5 平面度：distance_threshold=0.05，输出 3 值 [pv,sigma,inlier_count]
+ *   double p5[] = {0.05};
+ *   int r5 = Point3DAlg_MeasureCloud(&in, NULL, 5, p5, 1, vals, 32, &need);
+ *   // method 6 两平面夹角：两面方程各 4 值，输出 1 值 [angle_deg]，in/other 忽略
+ *   double p6[] = {0,0,1,0, 1,0,0,0};
+ *   int r6 = Point3DAlg_MeasureCloud(NULL, NULL, 6, p6, 8, vals, 32, &need);
+ */
 POINT3DALG_EXPORT int Point3DAlg_MeasureCloud(const Point3DAlg_PointCloud* in,
                                               const Point3DAlg_PointCloud* other,
                                               int method, const double* params, int param_count,
@@ -1135,7 +1283,19 @@ POINT3DALG_EXPORT int Point3DAlg_PlaneResiduals(const Point3DAlg_PointCloud* in,
  *   -3 method 不是 0/1、param 非法（k<3、radius<=0）；
  *   -4 内存分配失败；
  *   -99 PCL 异常。
- * 注：C API only（容器无法经 ABI v1 端口流转）。 */
+ * 注：C API only（容器无法经 ABI v1 端口流转）。
+ *
+ * 调用示例：
+ *   float* normals = NULL;
+ *   int n = 0;
+ *   // method 0 KNN：近邻个数 k=10，输出 N×4 [nx,ny,nz,curvature]
+ *   int r0 = Point3DAlg_EstimateNormals(&in, 0, 10.0, &normals, &n);
+ *   Point3DAlg_FreeBuffer(normals);
+ *   // method 1 radius：搜索半径=0.5（半径内不足 3 点时法线三分量为 NaN）
+ *   normals = NULL;
+ *   int r1 = Point3DAlg_EstimateNormals(&in, 1, 0.5, &normals, &n);
+ *   Point3DAlg_FreeBuffer(normals);
+ */
 POINT3DALG_EXPORT int Point3DAlg_EstimateNormals(const Point3DAlg_PointCloud* in, int method,
                                                  double param, float** out_normals, int* out_count);
 
@@ -1162,7 +1322,27 @@ POINT3DALG_EXPORT int Point3DAlg_EstimateNormals(const Point3DAlg_PointCloud* in
  *      最近邻距离 k<1）；
  *   -4 内存分配失败；
  *   -99 PCL 异常。
- * 注：C API only（容器无法经 ABI v1 端口流转）。 */
+ * 注：C API only（容器无法经 ABI v1 端口流转）。
+ *
+ * 调用示例：
+ *   float* feats = NULL;
+ *   int dim = 0, n = 0;
+ *   // desc_type 0 FPFH：param=特征半径 0.5，输出 33 维
+ *   int r0 = Point3DAlg_ComputeFeature(&in, 0, 0.5, &feats, &dim, &n);
+ *   Point3DAlg_FreeBuffer(feats);
+ *   // desc_type 1 逐点协方差：param=K 近邻数 10，输出 9 值（3x3 行主序）
+ *   feats = NULL;
+ *   int r1 = Point3DAlg_ComputeFeature(&in, 1, 10.0, &feats, &dim, &n);
+ *   Point3DAlg_FreeBuffer(feats);
+ *   // desc_type 2 马氏距离：param 忽略传 0，输出 1 值（点数>=4 且全有限）
+ *   feats = NULL;
+ *   int r2 = Point3DAlg_ComputeFeature(&in, 2, 0.0, &feats, &dim, &n);
+ *   Point3DAlg_FreeBuffer(feats);
+ *   // desc_type 3 最近邻距离：param=取第 k=3 近邻，输出 1 值
+ *   feats = NULL;
+ *   int r3 = Point3DAlg_ComputeFeature(&in, 3, 3.0, &feats, &dim, &n);
+ *   Point3DAlg_FreeBuffer(feats);
+ */
 POINT3DALG_EXPORT int Point3DAlg_ComputeFeature(const Point3DAlg_PointCloud* in, int desc_type,
                                                 double param, float** out_features,
                                                 int* out_dim, int* out_count);
@@ -1206,7 +1386,18 @@ POINT3DALG_EXPORT int Point3DAlg_ComputeFeature(const Point3DAlg_PointCloud* in,
  *   -2 无关键点（0 检出）；
  *   -3 type 不是 0/1、radius/threshold 非法（见上表）；
  *   -4 内存分配失败；
- *   -99 PCL 异常。 */
+ *   -99 PCL 异常。
+ *
+ * 调用示例：
+ *   // type 0 Harris3D：radius=邻域搜索半径 0.5，threshold=响应阈值 0.0
+ *   Point3DAlg_PointCloud keys = {0};
+ *   int r0 = Point3DAlg_DetectKeypoints(&in, 0, 0.5, 0.0, &keys);
+ *   Point3DAlg_FreeCloud(&keys);
+ *   // type 1 ISS3D：radius=显著性半径 1.0，threshold=非极大值抑制半径 0.3
+ *   Point3DAlg_PointCloud keys2 = {0};
+ *   int r1 = Point3DAlg_DetectKeypoints(&in, 1, 1.0, 0.3, &keys2);
+ *   Point3DAlg_FreeCloud(&keys2);
+ */
 POINT3DALG_EXPORT int Point3DAlg_DetectKeypoints(const Point3DAlg_PointCloud* in, int type,
                                                  double radius, double threshold,
                                                  Point3DAlg_PointCloud* out);
@@ -1284,7 +1475,26 @@ ALGO_STATIC_ASSERT(offsetof(Point3DAlg_Mesh, face_count) == 24, "Point3DAlg_Mesh
  *   -3 type 不是 0~8、param_count 与布局表不符、参数值非法（见上表）；
  *   -4 内存分配失败；
  *   -99 PCL 异常。
- * 注：C API only（容器无法经 ABI v1 端口流转）。 */
+ * 注：C API only（容器无法经 ABI v1 端口流转）。
+ *
+ * 调用示例：
+ *   Point3DAlg_Mesh mesh = {0};
+ *   // type 0 凸包：无参数
+ *   int r0 = Point3DAlg_ReconstructSurface(&in, 0, NULL, 0, &mesh);
+ *   Point3DAlg_FreeMesh(&mesh);
+ *   // type 1 凹包：alpha=0.5
+ *   double p1[] = {0.5};
+ *   int r1 = Point3DAlg_ReconstructSurface(&in, 1, p1, 1, &mesh);
+ *   Point3DAlg_FreeMesh(&mesh);
+ *   // type 3 泊松重建：depth=9，iso_divide=8，samples_per_node=1.0
+ *   double p3[] = {9.0, 8.0, 1.0};
+ *   int r3 = Point3DAlg_ReconstructSurface(&in, 3, p3, 3, &mesh);
+ *   Point3DAlg_FreeMesh(&mesh);
+ *   // type 4 贪婪投影三角化：search_radius=0.5，mu=2.5，max_neighbors=100
+ *   double p4[] = {0.5, 2.5, 100.0};
+ *   int r4 = Point3DAlg_ReconstructSurface(&in, 4, p4, 3, &mesh);
+ *   Point3DAlg_FreeMesh(&mesh);
+ */
 POINT3DALG_EXPORT int Point3DAlg_ReconstructSurface(const Point3DAlg_PointCloud* in, int type,
                                                     const double* params, int param_count,
                                                     Point3DAlg_Mesh* out_mesh);
@@ -1336,7 +1546,29 @@ POINT3DALG_EXPORT void Point3DAlg_FreeMesh(Point3DAlg_Mesh* mesh);
  *      非 3 倍数）、参数值非法（见上表）；
  *   -4 内存分配失败；
  *   -99 PCL 异常。
- * 注：C API only（容器无法经 ABI v1 端口流转）。 */
+ * 注：C API only（容器无法经 ABI v1 端口流转）。
+ *
+ * 调用示例：
+ *   // op 0 拉普拉斯平滑：iterations=10，lambda=0.5，输出网格
+ *   double p0[] = {10.0, 0.5};
+ *   Point3DAlg_Mesh smoothed = {0};
+ *   int r0 = Point3DAlg_MeshOp(&mesh, 0, p0, 2, &smoothed, NULL, NULL, NULL);
+ *   Point3DAlg_FreeMesh(&smoothed);
+ *   // op 3 总表面积：无参数，输出标量到 out_scalar
+ *   double area = 0.0;
+ *   int r3 = Point3DAlg_MeshOp(&mesh, 3, NULL, 0, NULL, &area, NULL, NULL);
+ *   // op 5 点到网格距离：两个查询点 (0,0,0) 与 (1,2,3)，输出 2 个 float 距离
+ *   double q[] = {0,0,0, 1,2,3};
+ *   float* dists = NULL;
+ *   int dcount = 0;
+ *   int r5 = Point3DAlg_MeshOp(&mesh, 5, q, 6, NULL, NULL, &dists, &dcount);
+ *   Point3DAlg_FreeBuffer(dists);
+ *   // op 6 面法线：无参数，输出 3F 个 float（每面 3 个单位分量）
+ *   float* normals = NULL;
+ *   int fcount = 0;
+ *   int r6 = Point3DAlg_MeshOp(&mesh, 6, NULL, 0, NULL, NULL, &normals, &fcount);
+ *   Point3DAlg_FreeBuffer(normals);
+ */
 POINT3DALG_EXPORT int Point3DAlg_MeshOp(const Point3DAlg_Mesh* in, int op,
                                         const double* params, int param_count,
                                         Point3DAlg_Mesh* out_mesh, double* out_scalar,
@@ -1426,7 +1658,17 @@ POINT3DALG_EXPORT void Point3DAlg_FreeHeightMap(Point3DAlg_HeightMap* hm);
  * 错误码（本接口口径）：
  *   0 成功；-1 in/out 为 NULL、in->xyz 为 NULL、in->count<=0；
  *   -2 栅格化失败（无有效点/超 2000 万格上限）；
- *   -3 cell<=0、mode 不是 0~3；-4 内存分配失败；-99 PCL 异常。 */
+ *   -3 cell<=0、mode 不是 0~3；-4 内存分配失败；-99 PCL 异常。
+ *
+ * 调用示例：
+ *   Point3DAlg_HeightMap hm = {0};
+ *   // cell=0.1，mode=0：每格取最高 z
+ *   int r0 = Point3DAlg_CloudToHeightMap(&in, 0.1, 0, &hm);
+ *   Point3DAlg_FreeHeightMap(&hm);
+ *   // cell=0.2，mode=2：每格取平均 z
+ *   int r2 = Point3DAlg_CloudToHeightMap(&in, 0.2, 2, &hm);
+ *   Point3DAlg_FreeHeightMap(&hm);
+ */
 POINT3DALG_EXPORT int Point3DAlg_CloudToHeightMap(const Point3DAlg_PointCloud* in,
                                                   double cell, int mode,
                                                   Point3DAlg_HeightMap* out);
@@ -1475,7 +1717,15 @@ POINT3DALG_EXPORT int Point3DAlg_HeightMapToCloud(const Point3DAlg_HeightMap* hm
  *   -1 top/bottom/out 为 NULL、任一云 xyz 为 NULL 或 count<=0；
  *   -2 栅格化失败（无有效点/超上限）；
  *   -3 cell<=0；
- *   -4 内存分配失败；-99 PCL 异常。 */
+ *   -4 内存分配失败；-99 PCL 异常。
+ *
+ * 调用示例：
+ *   Point3DAlg_HeightMap tm = {0};
+ *   // cell=0.1：顶面每格取最高 z、底面每格取最低 z，同格双有效 → 厚度 = zTop - zBottom
+ *   int r = Point3DAlg_ThicknessMap(&top, &bottom, 0.1, &tm);
+ *   // tm.cells 为逐格厚度（负值保留不钳制），tm.mask=1 表示该格有效
+ *   Point3DAlg_FreeHeightMap(&tm);
+ */
 POINT3DALG_EXPORT int Point3DAlg_ThicknessMap(const Point3DAlg_PointCloud* top,
                                               const Point3DAlg_PointCloud* bottom,
                                               double cell, Point3DAlg_HeightMap* out);
@@ -1494,7 +1744,7 @@ POINT3DALG_EXPORT int Point3DAlg_ThicknessMap(const Point3DAlg_PointCloud* top,
 
 // @comui-node-begin
 // {
-//   "node": {"id":"alg.point3d.voxel_downsample","name":"体素下采样","group":"3D 点云","category":"处理","description":"点云体素网格下采样：哈希格网取每格质心+颜色均值（SoA 直进直出）。与 FilterCloud(voxel) 语义一致；数值口径：质心差 ≤~1.7e-5（本节点 double 累加 vs PCL float32 累加），非 dyadic leaf 格界可能不同——建议优先 2 的幂 leaf"},
+//   "node": {"id":"alg.point3d.voxel_downsample","name":"体素下采样","group":"3D 点云","category":"处理","description":"点云体素网格下采样：哈希格网取每格质心+颜色均值（SoA 直进直出）。与 FilterCloud(voxel) 语义一致；数值口径：质心差 ≤~1.7e-5（本节点 double 累加 vs PCL float32 累加），非 dyadic leaf 且坐标恰为 leaf 整数倍时格界不同——优先 2 的幂 leaf"},
 //   "method": "Point3DAlg_ComuiVoxel",
 //   "inputs": [
 //     {"name":"输入","type":"cloud"}

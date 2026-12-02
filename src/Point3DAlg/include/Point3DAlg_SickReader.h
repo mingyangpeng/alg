@@ -43,10 +43,13 @@ typedef struct Point3DAlg_SickConfig {
     double y_scale;     /* 轮廓向 mm/px（配方 scaleXYZ[1]） */
     double z_scale;     /* 高度 mm/单位（配方 scaleXYZ[2]） */
     double z_offset;    /* 高度零偏 mm（配方 scaleXYZ[3]） */
-    double comp_fit0;   /* 一阶补偿分母系数（compensate_All[lens][0]） */
-    double comp_fit1;   /* 一阶补偿斜率（compensate_All[lens][1]） */
-    double comp_poly[6];/* 高阶补偿系数（compensateValue_All[lens][0..5]，不足 6 个补 0） */
-    int    comp_count;  /* comp_poly 有效系数个数 */
+    double comp_fit0;   /* 一阶补偿分母系数（compensate_All[lens][0]），无量纲 */
+    double comp_fit1;   /* 一阶补偿斜率（compensate_All[lens][1]），无量纲 */
+    double comp_poly[6];/* 高阶补偿系数（compensateValue_All[lens][0..5]），无量纲；
+                         固定长度 6，不足 6 个的尾部元素补 0 */
+    int    comp_count;  /* comp_poly 中有效系数个数，有效范围 0..6；
+                         LoadSickConfig 写入 min(json 系数个数, 6)；手工填写时
+                         必须 <=6，超界会使拼接补偿阶段越界读取 comp_poly */
 } Point3DAlg_SickConfig;
 
 // ---------------- 单独的 json 配置读取接口 ----------------
@@ -58,8 +61,11 @@ typedef struct Point3DAlg_SickConfig {
 //   1 = recipe 文件不存在；  2 = recipe 缺 scanpulses / scaleXYZ；
 //   3 = recipe 缺 LensRatio；4 = common 文件不存在；
 //   5 = common 缺 mmPulse；  6 = common 缺补偿组（LensRatio 无 "5x"/"10x" 对应组）。
-// err_msg 为调用方提供的缓冲（可为 NULL），失败原因写入其中（UTF-8/ANSI，截断到 err_len）。
-// 另：cfg 为 NULL → 返回 -1（err_msg = "cfg 参数为空"），不触碰 err 码 1~6。
+// err_msg：调用方提供的 char* 缓冲，可为 NULL = 不接收错误描述；失败时写入
+//   UTF-8 中文说明，成功时不写入（内容未定义）。
+// err_len：err_msg 的容量（字节数，int），必须 >=0；snprintf 截断到 err_len-1 字节
+//   并补结尾 NUL；err_msg 为 NULL 或 err_len<=0 时不写入。
+// 另：cfg 为 NULL → 返回 -1（err_msg = "cfg 参数为空"），不触碰错误码 1~6。
 POINT3DALG_EXPORT int Point3DAlg_LoadSickConfig(const char* recipe_path, const char* common_path,
                                                 Point3DAlg_SickConfig* cfg,
                                                 char* err_msg, int err_len);

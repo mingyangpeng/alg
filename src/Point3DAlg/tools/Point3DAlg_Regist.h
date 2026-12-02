@@ -162,8 +162,21 @@ POINT3DALG_EXPORT int Point3DAlg_RegistSetStrategy(const Point3DAlg_RegistSessio
                                                   int strategy,
                                                   Point3DAlg_RegistStep* out);
 
-/* 执行一次配准（以 s->transform 为初值）。source/target 只读；
- * out->next.transform 为配准后的新变换（4x4 行主序，平移 mm）。
+/* 执行一次配准（以 s->transform 为初值）。source/target 只读。
+ * 功能：求"源点云 → 目标点云"的最优刚体变换，输出变换矩阵与配准质量指标；
+ *   本函数**不产出变换后的点云**——需要变换后点云时，另调
+ *   Point3DAlg_RegistApplyTransform(source, out->next.transform, &cloud)。
+ *   拆成两步是为了保持本函数为纯函数（不改入参 s、易回放/undo），且让同一
+ *   矩阵可套用到任意点云（不只是 source）。
+ * 输出总览（out 的各个字段，一次调用全部回填）：
+ *   out->next.transform  4x4 行主序 float[16]，源→目标；平移项单位 mm
+ *   out->next.iteration  已完成的配准步数（次）
+ *   out->fitness         0~1，越接近 1 配准越好；<0 = 本次无有效结果
+ *   out->inlier_rmse     内点均方根误差（mm）；<0 = 未评估
+ *   out->improved        1 = 刷新历史最优，0 = 未刷新
+ *   out->message         结果描述（UTF-8，128 字节定长）
+ *   内存：out 为调用方栈上结构体，本函数不 malloc；失败时 out->next 保持
+ *   入参 s 的值、fitness/rmse 置 -1，调用方按返回码判别后再取用。
  * [in]  s       当前会话，提供初值 transform 与 strategy（1..7，见策略清单表）
  * [in]  source  源点云（待配准），xyz 为 float[count*3]，单位 mm，非空
  * [in]  target  目标点云（基准），xyz 为 float[count*3]，单位 mm，非空
@@ -180,7 +193,14 @@ POINT3DALG_EXPORT int Point3DAlg_RegistSetStrategy(const Point3DAlg_RegistSessio
  *   s.strategy = POINT3DALG_REGIST_GICP;
  *   Point3DAlg_RegistStep step;
  *   int rc = Point3DAlg_RegistRun(&s, &src_cloud, &dst_cloud, &p, &step);
- *   if (rc == ALGO_OK) s = step.next;   // 累积；纯函数不改入参 s */
+ *   if (rc == ALGO_OK) {
+ *     s = step.next;                    // 累积；纯函数不改入参 s
+ *     printf("fitness=%f rmse=%fmm\n", step.fitness, step.inlier_rmse);
+ *     Point3DAlg_PointCloud aligned;
+ *     rc = Point3DAlg_RegistApplyTransform(&src_cloud, step.next.transform,
+ *                                          &aligned);   // 求变换后的点云
+ *     if (rc == ALGO_OK) { ...使用 aligned...; Point3DAlg_FreeCloud(&aligned); }
+ *   } */
 POINT3DALG_EXPORT int Point3DAlg_RegistRun(const Point3DAlg_RegistSession* s,
                                           const Point3DAlg_PointCloud* source,
                                           const Point3DAlg_PointCloud* target,
@@ -191,7 +211,11 @@ POINT3DALG_EXPORT int Point3DAlg_RegistRun(const Point3DAlg_RegistSession* s,
 // 工具函数
 // =====================================================================
 
-/* 应用变换到点云：out 由本函数 malloc（float xyz，mm），必须用 Point3DAlg_FreeCloud 释放。
+/* 应用变换到点云（ICP 链路的第二步：把 RegistRun 求得的矩阵套到点云上）。
+ * 输入 transform：ICP 链路中直接传 Point3DAlg_RegistRun 的
+ *   step.next.transform；也可传 RegistTool 导出的任意 4x4 行主序矩阵。
+ * 本函数只做矩阵乘法，不做配准；与 RegistRun 组合才得到"变换后的点云"。
+ * out 由本函数 malloc（float xyz，mm），必须用 Point3DAlg_FreeCloud 释放。
  * [in]  cloud     输入点云，xyz 为 float[count*3]（mm），非空
  * [in]  transform 4x4 行主序 float[16]，旋转无量纲、平移项单位 mm
  * [out] out       非空即被覆盖；成功时 out->xyz 为 malloc 副本、out->count 为点数；

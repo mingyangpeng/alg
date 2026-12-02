@@ -183,88 +183,46 @@ function(setup_deployment target_name)
 endfunction()
 
 # -----------------------------------------------------------------------------
-# 收集第三方运行时 DLL 到 output/
-# 在项目根目录调用一次即可
+# 收集第三方运行时 DLL 到 output/。
+# 不创建任何 add_custom_target —— 那样会在 VS 解决方案资源管理器里多出
+# copy_*/deploy_* 等非算法项目（用户要求解决方案只显示算法模块）。
+# 改为把拷贝动作挂到载体 DLL 的 POST_BUILD：构建载体时自动拷贝，
+# 既保证 output/ 运行时齐全，又不引入额外解决方案项目。
+# [in] target_name  载体目标（业务层最顶层 BusinessAlg，构建它即触发拷贝）
 # -----------------------------------------------------------------------------
-function(collect_third_party_runtime_dlls)
+function(collect_third_party_runtime_dlls target_name)
     if(NOT MSVC)
         return()
     endif()
-    # 注意：本函数无参数；各 copy_*_dlls 目标在下方用 add_dependencies 逐一挂到汇总目标上
+    if(NOT TARGET ${target_name})
+        return()
+    endif()
 
-    # 部署目录 = 与顶层 CMakeLists.txt 同级的 output/（Release 平铺；第三方 DLL
-    # 的 release/debug 文件名不同，平铺互不覆盖；Debug 配置产物另在 output/Debug）
     set(DEPLOY_DIR ${ALG_OUTPUT_DIR})
 
     # OpenCV DLLs
     file(GLOB OPENCV_DLLS ${THIRD_PARTY_DIR}/opencv-4.4.0/x64/vc16/bin/*.dll
                         ${THIRD_PARTY_DIR}/opencv-4.4.0/bin/*.dll
                         ${THIRD_PARTY_DIR}/opencv-4.4.0/*.dll)
-    if(OPENCV_DLLS)
-        add_custom_command(OUTPUT ${DEPLOY_DIR}/opencv_copied.stamp
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPENCV_DLLS} ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E touch ${DEPLOY_DIR}/opencv_copied.stamp
-            COMMENT "Copy OpenCV runtime DLLs to output"
-        )
-        add_custom_target(copy_opencv_dlls DEPENDS ${DEPLOY_DIR}/opencv_copied.stamp)
-    endif()
-
     # PCL DLLs（含 3rdParty：OpenNI2 被 pcl_io 直接依赖，缺失会导致整链加载失败）
     file(GLOB PCL_DLLS ${THIRD_PARTY_DIR}/PCL-1.9.1/bin/*.dll
                       ${THIRD_PARTY_DIR}/PCL-1.9.1/*.dll
                       ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/OpenNI2/Redist/*.dll)
-    if(PCL_DLLS)
-        add_custom_command(OUTPUT ${DEPLOY_DIR}/pcl_copied.stamp
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PCL_DLLS} ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E touch ${DEPLOY_DIR}/pcl_copied.stamp
-            COMMENT "Copy PCL runtime DLLs to output"
-        )
-        add_custom_target(copy_pcl_dlls DEPENDS ${DEPLOY_DIR}/pcl_copied.stamp)
-    endif()
-
     # Boost DLLs (PCL 依赖)
     file(GLOB BOOST_DLLS ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Boost/bin/*.dll
                           ${THIRD_PARTY_DIR}/boost_*/lib64-msvc-*/*.dll
                           ${THIRD_PARTY_DIR}/boost_*/stage/lib/*.dll)
-    if(BOOST_DLLS)
-        add_custom_command(OUTPUT ${DEPLOY_DIR}/boost_copied.stamp
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${BOOST_DLLS} ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E touch ${DEPLOY_DIR}/boost_copied.stamp
-            COMMENT "Copy Boost runtime DLLs to output"
-        )
-        add_custom_target(copy_boost_dlls DEPENDS ${DEPLOY_DIR}/boost_copied.stamp)
-    endif()
-
     # GEOS DLLs
     file(GLOB GEOS_DLLS ${THIRD_PARTY_DIR}/geos-*/bin/*.dll)
-    if(GEOS_DLLS)
-        add_custom_command(OUTPUT ${DEPLOY_DIR}/geos_copied.stamp
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GEOS_DLLS} ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E touch ${DEPLOY_DIR}/geos_copied.stamp
-            COMMENT "Copy GEOS runtime DLLs to output"
-        )
-        add_custom_target(copy_geos_dlls DEPENDS ${DEPLOY_DIR}/geos_copied.stamp)
-    endif()
 
-    # 汇总目标
-    if(TARGET copy_opencv_dlls OR TARGET copy_pcl_dlls OR TARGET copy_boost_dlls OR TARGET copy_geos_dlls)
-        add_custom_target(deploy_runtime_dlls)
-        if(TARGET copy_opencv_dlls)
-            add_dependencies(deploy_runtime_dlls copy_opencv_dlls)
-        endif()
-        if(TARGET copy_pcl_dlls)
-            add_dependencies(deploy_runtime_dlls copy_pcl_dlls)
-        endif()
-        if(TARGET copy_boost_dlls)
-            add_dependencies(deploy_runtime_dlls copy_boost_dlls)
-        endif()
-        if(TARGET copy_geos_dlls)
-            add_dependencies(deploy_runtime_dlls copy_geos_dlls)
-        endif()
+    set(ALL_RUNTIME_DLLS ${OPENCV_DLLS} ${PCL_DLLS} ${BOOST_DLLS} ${GEOS_DLLS})
+    if(ALL_RUNTIME_DLLS)
+        add_custom_command(TARGET ${target_name} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ALL_RUNTIME_DLLS} ${DEPLOY_DIR}
+            COMMENT "Copy third-party runtime DLLs to output directory"
+            VERBATIM
+        )
     endif()
 endfunction()
 
@@ -284,13 +242,6 @@ add_subdirectory(Image2DAlg)
 add_subdirectory(Point3DAlg)
 add_subdirectory(BusinessAlg)
 
-# -----------------------------------------------------------------------------
-# 收集第三方运行时 DLL 到仓库根 output/（仅 Windows/MSVC）。
-# 必须在所有子目录之后调用：各 copy_*_dlls 目标由函数创建，deploy_all 依赖它们。
-# -----------------------------------------------------------------------------
-collect_third_party_runtime_dlls()
-
-add_custom_target(deploy_all
-    DEPENDS deploy_runtime_dlls
-    COMMENT "Deploy all runtime DLLs to output directory"
-)
+# 第三方运行时 DLL 收集：函数定义在本文件，调用在 BusinessAlg/CMakeLists.txt
+# 的末尾（add_custom_command(TARGET ...) 要求目标定义与调用在同一目录）。
+# 挂到业务层最顶层 DLL 的 POST_BUILD，不创建附加目标。

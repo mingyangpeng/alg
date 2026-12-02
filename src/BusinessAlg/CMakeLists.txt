@@ -43,3 +43,8 @@ target_link_libraries(${PROJECT_NAME} PRIVATE CommonAlg)
 
 # 第三方头文件与库同样只在本模块内可见（基础模块的 include 是 PRIVATE，不传递）。
 private_third_party_libs(${PROJECT_NAME} OPENCV GEOS PCL JSON)
+
+# 第三方运行时 DLL 收集挂到本 DLL 的 POST_BUILD（函数定义在顶层 src/CMakeLists.txt）。
+# 必须在本目录调用：add_custom_command(TARGET ...) 要求目标定义与调用在同一目录。
+# 不创建 add_custom_target —— VS 解决方案只显示算法模块。
+collect_third_party_runtime_dlls(${PROJECT_NAME})

@@ -19,6 +19,8 @@ SUFFIXES = (
     ".cpp", ".h", ".hpp", ".c", ".cc", ".txt", ".md", ".py",
     ".cmake", ".cmd", ".bat", ".json", ".gitattributes", ".gitignore",
 )
+# 无扩展名的配置文件按文件名匹配（endswith 对上述后缀同样生效）。
+CONFIG_NAMES = (".editorconfig",)
 
 # 跳过的目录：第三方、版本库、构建产物、输出、工具缓存。
 SKIP_DIR_NAMES = {".git", "third", "output", ".workbuddy", "__pycache__"}
@@ -42,7 +44,8 @@ def collect_files(root: Path) -> list[Path]:
         # 原地裁剪，避免 os.walk 深入被跳过的目录。
         dirnames[:] = [d for d in dirnames if not is_skipped_dir(d)]
         for filename in filenames:
-            if filename.lower().endswith(SUFFIXES):
+            low = filename.lower()
+            if low.endswith(SUFFIXES) or low in CONFIG_NAMES:
                 files.append(Path(dirpath) / filename)
     return sorted(files)
 

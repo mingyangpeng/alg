@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_CLOUD_IO_H
+#ifndef SHAPELY_CLOUD_IO_H
 #define SHAPELY_CLOUD_IO_H
 
 // shapely::CloudIO —— 点云文件读写（独立成类以隔离重型 IO 依赖）。

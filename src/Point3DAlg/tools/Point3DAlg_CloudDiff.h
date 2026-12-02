@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_CLOUDDIFF_H
+#ifndef POINT3DALG_CLOUDDIFF_H
 #define POINT3DALG_CLOUDDIFF_H
 
 // Point3DAlg_CloudDiff —— 两片点云的高度差对比（金标准复检，纯函数，零 UI）。

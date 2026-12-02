@@ -1,4 +1,4 @@
-﻿#ifndef COMMONALG_FILEUTIL_H
+#ifndef COMMONALG_FILEUTIL_H
 #define COMMONALG_FILEUTIL_H
 
 // CommonAlg_FileUtil —— 文件与目录基础工具（跨平台，零第三方依赖）。

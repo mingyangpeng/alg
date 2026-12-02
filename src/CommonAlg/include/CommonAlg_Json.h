@@ -1,4 +1,4 @@
-﻿#ifndef COMMONALG_JSON_H
+#ifndef COMMONALG_JSON_H
 #define COMMONALG_JSON_H
 
 // CommonAlg_Json —— JSON 读取封装（内部 nlohmann::json，见 third/nlohmann_json）。

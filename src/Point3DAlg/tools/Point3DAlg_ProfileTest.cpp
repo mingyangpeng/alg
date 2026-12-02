@@ -1,4 +1,4 @@
-﻿// Point3DAlg_ProfileTest.cpp —— 轮廓/截面量测测试（合成数据，注册 ctest）。
+// Point3DAlg_ProfileTest.cpp —— 轮廓/截面量测测试（合成数据，注册 ctest）。
 // 用例：水平面 / 台阶剖面（max_step 定位）/ 斜面线性 / 带外剔除 / 边界。
 // 退出码：0=通过 1=失败。
 

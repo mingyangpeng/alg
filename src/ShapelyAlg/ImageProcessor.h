@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_IMAGE_PROCESSOR_H
+#ifndef SHAPELY_IMAGE_PROCESSOR_H
 #define SHAPELY_IMAGE_PROCESSOR_H
 
 // shapely::ImageProcessor —— 二维图像基础算子模块（纯静态工具类）。

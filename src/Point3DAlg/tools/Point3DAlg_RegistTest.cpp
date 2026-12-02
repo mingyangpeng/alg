@@ -1,4 +1,4 @@
-﻿// Point3DAlg_RegistTest.cpp —— 配准算法层验证（无 UI，控制台）。
+// Point3DAlg_RegistTest.cpp —— 配准算法层验证（无 UI，控制台）。
 // 用内置演示数据（L 形底板 + 双凸台 + 已知真值变换）验证 6 种策略。
 
 #include "Point3DAlg_Regist.h"

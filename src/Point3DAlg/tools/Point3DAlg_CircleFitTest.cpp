@@ -1,4 +1,4 @@
-﻿// Point3DAlg_CircleFitTest.cpp —— 高度切片圆/孔位量测测试（合成数据，注册 ctest）。
+// Point3DAlg_CircleFitTest.cpp —— 高度切片圆/孔位量测测试（合成数据，注册 ctest）。
 // 用例：理想整圆 / 圆柱壁切片检出 / 多孔 / 部分弧 / 边界。退出码：0=通过 1=失败。
 
 #include "Point3DAlg_CircleFit.h"

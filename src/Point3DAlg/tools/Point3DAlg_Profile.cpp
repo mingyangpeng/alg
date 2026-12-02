@@ -1,4 +1,4 @@
-﻿// Point3DAlg_Profile.cpp —— 轮廓/截面量测实现（纯函数，零 UI）。
+// Point3DAlg_Profile.cpp —— 轮廓/截面量测实现（纯函数，零 UI）。
 // 格内 z 中位数与差值统计共用 point3d_fit::MedianOf（FitUtil 内核）。
 
 #include "Point3DAlg_Profile.h"

@@ -3,14 +3,14 @@ project(AlgExamples LANGUAGES CXX)
 
 # -----------------------------------------------------------------------------
 # 算子调用示例 + 自检程序。
-# 用途：演示各层对外 C API 的调用方式，并在运行时逐算子自检功能是否正常
-# （每个 example 是可独立运行的 exe，打印 PASS/FAIL 与汇总，退出码 0=全通过）。
+# 用途：演示各层对外 C API 的调用方式，并在运行时逐算子自检功能是否正常。
+# 每个 example 是可独立运行的 exe，打印 PASS/FAIL 与汇总，退出码 0 = 全通过。
 #
 # 两种构建方式：
-#   1) 作为主工程的一部分：在主工程 configure 时自动纳入（见 src/CMakeLists.txt
+#   1) 作为主工程的一部分：主工程 configure 时自动纳入（见 src/CMakeLists.txt
 #      末尾的 add_subdirectory(../example ...)），example 复用主工程已构建的 DLL。
-#   2) 独立构建：cmake -S example -B build_example -G "Visual Studio 17 2022" -A x64
-#      —— 此时本文件用 add_subdirectory 引入主工程来构建 DLL（见下方 ALG_STANDALONE）。
+#   2) 独立构建：cmake -S example -B build_example -G "Visual Studio 17 2022" -A x64，
+#      此时本文件用 add_subdirectory 引入主工程来构建 DLL（见下方 ALG_STANDALONE）。
 # -----------------------------------------------------------------------------
 
 set(CMAKE_CXX_STANDARD 17)
@@ -19,12 +19,12 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-# 仓库根 = 本目录的上一级；主工程 source = 仓库根/src。
+# 仓库根 = 本目录的上一级；主工程 source = 仓库根的 src/。
 get_filename_component(ALG_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(ALG_SRC_ROOT ${ALG_REPO_ROOT}/src)
 set(ALG_OUTPUT_DIR ${ALG_REPO_ROOT}/output)
 
-# 独立构建时，先引入主工程构建 6 个 DLL（ALG_STANDALONE_EXAMPLE 由主工程置位区分）。
+# 独立构建时，先引入主工程构建 6 个 DLL（ALG_STANDALONE_EXAMPLE 用于防循环）。
 if(NOT TARGET Point3DAlg)
     set(ALG_STANDALONE_EXAMPLE ON)
     add_subdirectory(${ALG_SRC_ROOT} ${CMAKE_BINARY_DIR}/alg_build)
@@ -39,8 +39,8 @@ set(ALG_EXAMPLE_INCLUDES
     ${ALG_SRC_ROOT}/CommonAlg/include
     ${ALG_SRC_ROOT}/Shapely2DCore/include
     ${ALG_SRC_ROOT}/Shapely2DCore
-    ${ALG_SRC_ROOT}/MathCore/include      # MathCore/MathCore.h (header-only)
-    ${ALG_SRC_ROOT}/MathOptim/include     # MathOptim/MathOptim_*.h (inline helpers)
+    ${ALG_SRC_ROOT}/MathCore/include      # MathCore/MathCore.h（header-only）
+    ${ALG_SRC_ROOT}/MathOptim/include     # MathOptim/MathOptim_*.h（inline 函数）
 )
 
 function(add_alg_example name)

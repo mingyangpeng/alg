@@ -1,4 +1,4 @@
-﻿// CommonAlg_api.cpp —— 模块级 C ABI 实现（接口见 CommonAlg_api.h）。
+// CommonAlg_api.cpp —— 模块级 C ABI 实现（接口见 CommonAlg_api.h）。
 // G1：导出 GetAbiVersion / GetBuildInfo，供 Init 握手核对同构建矩阵（§3.4）。
 
 #include "include/CommonAlg_api.h"

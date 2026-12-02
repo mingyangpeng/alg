@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_SICKREADER_H
+#ifndef POINT3DALG_SICKREADER_H
 #define POINT3DALG_SICKREADER_H
 
 // SICK Ranger3 扫数据读取类（C++）。

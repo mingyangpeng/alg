@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELYALG_H
+#ifndef SHAPELYALG_H
 #define SHAPELYALG_H
 
 // ShapelyAlg.h —— shapely 库对外总入口（唯一需要 include 的头）。

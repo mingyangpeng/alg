@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_DOMEFIT_H
+#ifndef POINT3DALG_DOMEFIT_H
 #define POINT3DALG_DOMEFIT_H
 
 // Point3DAlg_DomeFit —— 拱形球顶 bump 拟合与高度量测（纯函数，零 UI）。

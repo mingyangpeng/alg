@@ -1,4 +1,4 @@
-﻿// Point3DAlg_RegionPlaneTest.cpp —— ROI 平面量测测试（合成数据，注册 ctest）。
+// Point3DAlg_RegionPlaneTest.cpp —— ROI 平面量测测试（合成数据，注册 ctest）。
 // 用例：水平面高度/平面度、倾斜面系数、台阶高度差、跨台阶稳健性、边界（空 ROI/点不足）。
 // 退出码：0=通过 1=失败。
 

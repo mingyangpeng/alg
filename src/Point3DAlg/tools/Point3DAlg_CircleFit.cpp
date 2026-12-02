@@ -1,4 +1,4 @@
-﻿// Point3DAlg_CircleFit.cpp —— 高度切片圆/孔位量测实现（纯函数，零 UI）。
+// Point3DAlg_CircleFit.cpp —— 高度切片圆/孔位量测实现（纯函数，零 UI）。
 // 切片聚类复用 shapely::CloudProcessor::segmentEuclideanCluster；
 // 圆拟合 Kåsa 数值内核已下沉 MathCore（mathcore::fitCircle2D，G3），
 // 残差双侧 MAD 修剪重拟合编排保留在本文件——与 DomeFit 球拟合同构。

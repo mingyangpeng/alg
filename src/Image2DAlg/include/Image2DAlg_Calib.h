@@ -1,4 +1,4 @@
-﻿#ifndef IMAGE2DALG_CALIB_H
+#ifndef IMAGE2DALG_CALIB_H
 #define IMAGE2DALG_CALIB_H
 
 // Image2DAlg_Calib —— 相机标定（单目 / 双目立体校正 / 鱼眼 Mei 除法模型）。

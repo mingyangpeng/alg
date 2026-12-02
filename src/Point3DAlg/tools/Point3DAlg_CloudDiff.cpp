@@ -1,4 +1,4 @@
-﻿// Point3DAlg_CloudDiff.cpp —— 两片点云高度差对比实现（纯函数，零 UI）。
+// Point3DAlg_CloudDiff.cpp —— 两片点云高度差对比实现（纯函数，零 UI）。
 // 栅格化用 XY 网格哈希（2D 键打包 uint64，负坐标经 uint32 回绕仍一一对应）；
 // 格内 z 取中位数（point3d_fit::MedianOf，与 DomeFit/RegionPlane 共用内核）。
 

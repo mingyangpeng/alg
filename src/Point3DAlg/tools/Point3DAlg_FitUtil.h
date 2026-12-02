@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_FITUTIL_H
+#ifndef POINT3DALG_FITUTIL_H
 #define POINT3DALG_FITUTIL_H
 
 // Point3DAlg_FitUtil —— 薄封装（G3 下沉）。

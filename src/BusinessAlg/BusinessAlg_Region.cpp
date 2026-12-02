@@ -1,4 +1,4 @@
-﻿// BusinessAlg_Region.cpp —— 业务层示例算子实现。
+// BusinessAlg_Region.cpp —— 业务层示例算子实现。
 // 原则：本文件不含任何几何/点云/图像算法细节，全部调用基础模块。
 
 #include "include/BusinessAlg_api.h"

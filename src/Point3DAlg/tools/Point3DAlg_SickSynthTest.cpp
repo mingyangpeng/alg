@@ -1,4 +1,4 @@
-﻿// Point3DAlg_SickSynthTest.cpp —— SICK 拼接链路合成数据回归（无外部数据依赖，注册 ctest）。
+// Point3DAlg_SickSynthTest.cpp —— SICK 拼接链路合成数据回归（无外部数据依赖，注册 ctest）。
 // 自造 .dat（图像块 + 编码器记录）跑 LoadRaw → GetDepth 全链路，验证：
 //   1. 单相机拼接列映射（列 = (A−aMin)/scanStep，行反转不影响同值行）；
 //   2. 双相机交织：合并列 k = 排序后第 k%n 台相机的第 k/n 列

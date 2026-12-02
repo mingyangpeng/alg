@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_GEOM_H
+#ifndef SHAPELY_GEOM_H
 #define SHAPELY_GEOM_H
 
 // shapely::Geom —— 纯二维几何代数与拓扑引擎（基于 GEOS C API，Pimpl 隔离）。

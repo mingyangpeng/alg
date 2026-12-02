@@ -1,4 +1,4 @@
-﻿// Point3DAlg_CloudOps.cpp
+// Point3DAlg_CloudOps.cpp
 // 点云算子 C 封装（1.1.0 新增）：LoadCloud / SaveCloudEx / FilterCloud /
 // ExtractCloud / TransformCloud。
 // 1.2.0 追加（P1+P2 批次）：FitModel / SegmentCloud / KnnSearch /

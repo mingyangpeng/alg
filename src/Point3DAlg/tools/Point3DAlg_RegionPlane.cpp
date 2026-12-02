@@ -1,4 +1,4 @@
-﻿// Point3DAlg_RegionPlane.cpp —— XY 矩形 ROI 平面量测实现（纯函数，零 UI）。
+// Point3DAlg_RegionPlane.cpp —— XY 矩形 ROI 平面量测实现（纯函数，零 UI）。
 // 迭代修剪最小二乘与 DomeFitBase 同构（双侧对称版）；平面内核用共享的
 // Point3DAlg_FitUtil.h（FitPlaneZ / MedianOf，与 DomeFit 共用同一份实现）。
 

@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_CLOUD_PROCESSOR_H
+#ifndef SHAPELY_CLOUD_PROCESSOR_H
 #define SHAPELY_CLOUD_PROCESSOR_H
 
 // shapely::CloudProcessor —— 三维点云基础算子模块（PCL 封装，显式实例化）。

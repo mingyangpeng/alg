@@ -1,4 +1,4 @@
-﻿// CommonAlg_Log.cpp —— 轻量日志实现（分级 + 时间戳 + 可选文件）。
+// CommonAlg_Log.cpp —— 轻量日志实现（分级 + 时间戳 + 可选文件）。
 // 线程安全：内部互斥保护级别/文件句柄/写操作。
 
 #include "include/CommonAlg_Log.h"

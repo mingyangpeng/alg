@@ -1,4 +1,4 @@
-﻿// Point3DAlg_RegistTool.cpp —— 手动配准交互工具（PCLVisualizer + 键盘）
+// Point3DAlg_RegistTool.cpp —— 手动配准交互工具（PCLVisualizer + 键盘）
 //
 // 用 PCLVisualizer 的 registerKeyboardCallback 实现：键盘微调位姿 + 多策略 ICP。
 // 算法全在 Point3DAlg_Regist.cpp（纯函数），本文件只负责 UI 与按键分派。

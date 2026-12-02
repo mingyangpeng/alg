@@ -1,4 +1,4 @@
-﻿// Stereo.cpp —— Stereo 三维数据管理与度量实现（Pimpl，纯 double 数学）。
+// Stereo.cpp —— Stereo 三维数据管理与度量实现（Pimpl，纯 double 数学）。
 // 不依赖 PCL/GEOS：内部就是 vector<Point3d> + 纯数学（PCA/SAT/暴力最近邻）。
 // 点数大时最近邻为 O(n·m)——业务层应先下采样或用 CloudProcessor 的空间树。
 

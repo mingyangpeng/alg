@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_CIRCLEFIT_H
+#ifndef POINT3DALG_CIRCLEFIT_H
 #define POINT3DALG_CIRCLEFIT_H
 
 // Point3DAlg_CircleFit —— 高度切片圆/孔位量测（纯函数，零 UI）。

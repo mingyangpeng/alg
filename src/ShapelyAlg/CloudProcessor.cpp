@@ -1,4 +1,4 @@
-﻿// CloudProcessor.cpp —— PCL 点云算子实现。
+// CloudProcessor.cpp —— PCL 点云算子实现。
 // 显式实例化白名单：pcl::PointXYZ / PointXYZI / PointXYZRGB（文末）。
 // 注意（PCL 1.9 + MSVC 踩坑记录）：
 //   * 算法重头文件（filters/segmentation/registration/...）只在本 .cpp include，

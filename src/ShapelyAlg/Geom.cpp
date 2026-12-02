@@ -1,4 +1,4 @@
-﻿// Geom.cpp —— Geom 底层 GEOS 运算实现（纯 double，Pimpl）。
+// Geom.cpp —— Geom 底层 GEOS 运算实现（纯 double，Pimpl）。
 // 线程安全：GEOS reentrant 上下文线程局部。
 //
 // GEOS 所有权铁律（踩坑记录）：

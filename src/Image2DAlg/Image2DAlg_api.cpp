@@ -1,4 +1,4 @@
-﻿#include "include/Image2DAlg_api.h"
+#include "include/Image2DAlg_api.h"
 #include "CommonAlg/include/CommonAlg_api.h"
 #include "CommonAlg/include/CommonAlg_Log.h"
 #include <opencv2/core.hpp>

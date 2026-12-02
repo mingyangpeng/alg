@@ -1,4 +1,4 @@
-﻿// Point3DAlg_SickIO.cpp
+// Point3DAlg_SickIO.cpp
 // SICK 一步式 C 接口：读扫描文件夹 → 点云（内部走 Point3DAlg_SickReader 类链路，
 // 换算参数自动从两个 json 读取，见 Point3DAlg_SickReader.h）。
 // 1.1.0 追加：版本/生命周期、通用点云容器释放、SICK 深层接口（句柄族，

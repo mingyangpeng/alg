@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_REGIST_H
+#ifndef POINT3DALG_REGIST_H
 #define POINT3DALG_REGIST_H
 
 // Point3DAlg_Regist —— 点云配准算法层（纯函数，零 UI）。

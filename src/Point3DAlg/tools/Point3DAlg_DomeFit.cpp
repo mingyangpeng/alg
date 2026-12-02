@@ -1,4 +1,4 @@
-﻿// Point3DAlg_DomeFit.cpp —— 拱形球顶 bump 拟合实现（纯函数，零 UI）。
+// Point3DAlg_DomeFit.cpp —— 拱形球顶 bump 拟合实现（纯函数，零 UI）。
 // 聚类复用 shapely::CloudProcessor::segmentEuclideanCluster；
 // 基面（迭代修剪最小二乘平面）与球拟合（Kåsa 代数闭式解 + 修剪）为确定性自实现，
 // 数值流程与 scripts/_wafer_fitstat.py 基准一致（已在 moi_wafer.ply 验证）。

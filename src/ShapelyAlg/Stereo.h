@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_STEREO_H
+#ifndef SHAPELY_STEREO_H
 #define SHAPELY_STEREO_H
 
 // shapely::Stereo —— 三维空间基础数据管理与度量模块（Pimpl，公共头纯净）。

@@ -1,4 +1,4 @@
-﻿// Point3DAlg_BumpReportTest.cpp —— bump 全参数报表测试（合成数据，注册 ctest）。
+// Point3DAlg_BumpReportTest.cpp —— bump 全参数报表测试（合成数据，注册 ctest）。
 // 用例：名义阵列（高度+直径双真值）/ 高度 NG / 直径 NG / coplanarity 偏差 / 边界。
 // 退出码：0=通过 1=失败。
 

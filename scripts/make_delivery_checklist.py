@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """make_delivery_checklist.py — 交付目录清单生成与必备项核对（仅 Python 标准库）。
 
 扫描交付目录（缺省 <仓库>/build/output/Release，可用 argv[1] 覆盖），

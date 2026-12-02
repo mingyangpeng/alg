@@ -1,4 +1,4 @@
-﻿// ImageProcessor.cpp —— 二维图像算子实现（imgproc 下沉在此，头文件零 imgproc）。
+// ImageProcessor.cpp —— 二维图像算子实现（imgproc 下沉在此，头文件零 imgproc）。
 // 纯透传原则：直接包装 OpenCV 原生 API，严禁手写底层循环。
 
 #include "ImageProcessor.h"

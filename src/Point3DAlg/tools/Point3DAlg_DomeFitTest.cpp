@@ -1,4 +1,4 @@
-﻿// Point3DAlg_DomeFitTest.cpp —— 拱形球顶 bump 拟合测试（无 UI，控制台）。
+// Point3DAlg_DomeFitTest.cpp —— 拱形球顶 bump 拟合测试（无 UI，控制台）。
 // 两种模式：
 //   1. 合成数据自检（默认，注册 ctest）：已知真值 → 验证基面/球心/半径/高度精度；
 //   2. 真实数据（带路径参数）：D:/pmy/alg/output/moi_wafer.ply 等 PLY 文件，

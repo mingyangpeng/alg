@@ -1,4 +1,4 @@
-﻿#include "CloudProcessor.h"
+#include "CloudProcessor.h"
 
 #include <algorithm>
 #include <cmath>

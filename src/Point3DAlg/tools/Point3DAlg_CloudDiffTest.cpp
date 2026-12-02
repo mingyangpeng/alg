@@ -1,4 +1,4 @@
-﻿// Point3DAlg_CloudDiffTest.cpp —— 点云高度差对比测试（合成数据，注册 ctest）。
+// Point3DAlg_CloudDiffTest.cpp —— 点云高度差对比测试（合成数据，注册 ctest）。
 // 用例：自身对比（差≈0）/ 全局抬升 / 局部凸起检出 + 超差计数 / 不重叠报错 /
 //       差值点云输出。退出码：0=通过 1=失败。
 

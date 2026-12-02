@@ -1,4 +1,4 @@
-﻿// Image2DAlg_Calib.cpp —— 相机标定实现（手写 Mei 模型 + 张正友 + LM）。
+// Image2DAlg_Calib.cpp —— 相机标定实现（手写 Mei 模型 + 张正友 + LM）。
 // 数学库 Eigen（third/PCL-1.9.1/3rdParty/Eigen），图像容器 OpenCV（仅 Mat/Point）。
 // 本文件不使用 cv::calibrateCamera —— 标定求解全部手写。
 

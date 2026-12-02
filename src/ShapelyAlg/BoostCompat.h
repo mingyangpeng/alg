@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_BOOST_COMPAT_H
+#ifndef SHAPELY_BOOST_COMPAT_H
 #define SHAPELY_BOOST_COMPAT_H
 
 // Boost 1.68 + MSVC 2022 兼容垫片（踩坑记录，详见 memory/project-shapely-geos.md）。

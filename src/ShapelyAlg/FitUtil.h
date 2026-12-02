@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_FIT_UTIL_H
+#ifndef SHAPELY_FIT_UTIL_H
 #define SHAPELY_FIT_UTIL_H
 
 // FitUtil.h —— 拟合算法内部共享核心（**非对外接口**，业务层勿直接 include）。

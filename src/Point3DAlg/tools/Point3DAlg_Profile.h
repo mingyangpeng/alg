@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_PROFILE_H
+#ifndef POINT3DALG_PROFILE_H
 #define POINT3DALG_PROFILE_H
 
 // Point3DAlg_Profile —— 轮廓/截面量测（纯函数，零 UI）。

@@ -1,4 +1,4 @@
-﻿// Point3DAlg_Regist.cpp —— 配准算法层实现（纯函数，零 UI）。
+// Point3DAlg_Regist.cpp —— 配准算法层实现（纯函数，零 UI）。
 // 底层 ICP 家族走 ShapelyAlg::CloudProcessor（已封装 PCL 配准），
 // PCA 粗配准在此自行实现（PCL 1.9 无现成的 PCA 配准）。
 //

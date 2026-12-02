@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_BUMPREPORT_H
+#ifndef POINT3DALG_BUMPREPORT_H
 #define POINT3DALG_BUMPREPORT_H
 
 // Point3DAlg_BumpReport —— bump 全参数量测报表（高度 + 直径 + 共面性偏差 + NG 位）。

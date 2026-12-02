@@ -1,4 +1,4 @@
-﻿#ifndef IMAGE2DALG_API_H
+#ifndef IMAGE2DALG_API_H
 #define IMAGE2DALG_API_H
 
 // ============================================================================

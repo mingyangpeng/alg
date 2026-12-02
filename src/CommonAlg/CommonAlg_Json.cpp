@@ -1,4 +1,4 @@
-﻿// CommonAlg_Json.cpp —— JSON 读取封装实现（接口见 CommonAlg_Json.h）。
+// CommonAlg_Json.cpp —— JSON 读取封装实现（接口见 CommonAlg_Json.h）。
 
 #include "include/CommonAlg_Json.h"
 #include "include/CommonAlg_FileUtil.h"   // 文件读写复用

@@ -1,4 +1,4 @@
-﻿#ifndef ALG_EXPORT_H
+#ifndef ALG_EXPORT_H
 #define ALG_EXPORT_H
 
 // 统一导出宏（各模块共用，源码树静态文件；不再用 GenerateExportHeader 生成）。

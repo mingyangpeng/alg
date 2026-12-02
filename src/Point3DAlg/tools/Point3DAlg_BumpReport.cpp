@@ -1,4 +1,4 @@
-﻿// Point3DAlg_BumpReport.cpp —— bump 全参数量测报表实现（纯函数，零 UI）。
+// Point3DAlg_BumpReport.cpp —— bump 全参数量测报表实现（纯函数，零 UI）。
 // 高度走 Point3DAlg_DomeFit，直径走 Point3DAlg_FitCircle2D（半高切片），
 // 共面性偏差与统计为本地实现；数值内核共用 Point3DAlg_FitUtil.h。
 

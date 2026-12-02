@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_REGIONPLANE_H
+#ifndef POINT3DALG_REGIONPLANE_H
 #define POINT3DALG_REGIONPLANE_H
 
 // Point3DAlg_RegionPlane —— XY 矩形 ROI 平面量测（纯函数，零 UI）。

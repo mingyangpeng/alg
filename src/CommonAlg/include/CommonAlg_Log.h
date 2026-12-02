@@ -1,4 +1,4 @@
-﻿#ifndef COMMONALG_LOG_H
+#ifndef COMMONALG_LOG_H
 #define COMMONALG_LOG_H
 
 // CommonAlg_Log —— 轻量日志（分级 + 时间戳 + 可选文件输出）。

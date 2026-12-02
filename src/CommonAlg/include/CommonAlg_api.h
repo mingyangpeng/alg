@@ -1,4 +1,4 @@
-﻿#ifndef COMMONALG_API_H
+#ifndef COMMONALG_API_H
 #define COMMONALG_API_H
 
 // CommonAlg 模块级 C ABI（G1 新增）。

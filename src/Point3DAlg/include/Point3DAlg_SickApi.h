@@ -1,4 +1,4 @@
-﻿#ifndef POINT3DALG_SICKAPI_H
+#ifndef POINT3DALG_SICKAPI_H
 #define POINT3DALG_SICKAPI_H
 
 // Point3DAlg_SickApi.h —— SICK 读取深层 C 接口（1.1.0 新增）。

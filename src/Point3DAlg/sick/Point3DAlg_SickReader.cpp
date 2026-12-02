@@ -1,4 +1,4 @@
-﻿// Point3DAlg_SickReader.cpp
+// Point3DAlg_SickReader.cpp
 // SICK Ranger3 扫描数据读取类 + 独立 json 配置读取/保存接口。
 // 数据布局与换算链路见 include/Point3DAlg_SickReader.h 头部注释。
 // 纯 C++ 实现（无 OpenCV/PCL 依赖）；PNG 保存为自写最小实现（zlib 无压缩存储块）。

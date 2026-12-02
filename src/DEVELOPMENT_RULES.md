@@ -1,7 +1,16 @@
-﻿# 项目开发规则
+# 项目开发规则
 
 > 状态声明：本文规定 `src/` 目录的开发规则，不声明实现完成度。本机已安装 MSVC 14.44 与 `dumpbin`，CMake 构建、ctest、导出表与依赖表检查、AlgoMeta M1–M10 均已在本机执行并通过（6 个 DLL 编译成功、ctest 20/20、AlgoMeta 10/10）。架构 §7.2 基准回填仍为“待回填”。
 > 文档权威：架构以 `docs/架构设计.md` v1.2 为唯一设计源；接口级细节以 `docs/接口文档.md` 为准。本文与二者冲突时，以上述两份文档为准并同步修正本文。
+
+## 0. 文件编码规范
+
+仓库所有**自有文件**（`src/`、`example/`、`docs/`、`scripts/` 及仓库根的配置文件）统一为**无 BOM 的 UTF-8**，支持中文注释。`third/` 为第三方库，编码原样保留，不在本规范范围内。
+
+- 禁止 UTF-8 BOM（`EF BB BF`）与 UTF-16 BOM（`FF FE` / `FE FF`）：BOM 会让 MSVC 在 `/utf-8` 下产生 C4819 或连锁语法错误，也会让 Python 脚本首行解析失败。
+- 禁止非法 UTF-8 字节序列（中文字符被截断成 `?` 之类）：写含中文的文件时必须以 UTF-8 编码写入，写完用 `bytes.decode('utf-8')` 验证。
+- CMake 已全局设置 `/utf-8`，无 BOM 的 UTF-8 源码中文注释可正常编译；Go/Python 工具链同理按 UTF-8 读取。
+- **提交前守卫**：运行 `python -I scripts/check_utf8_no_bom.py`，输出 `Summary: 0 BLOCKER` 方可提交。该脚本跳过 `third/` 与 `build*/`、`output/` 等产物目录。
 
 ## 1. 目录结构规范
 

@@ -1,4 +1,4 @@
-﻿#ifndef BUSINESSALG_API_H
+#ifndef BUSINESSALG_API_H
 #define BUSINESSALG_API_H
 
 #include "AlgExport.h"

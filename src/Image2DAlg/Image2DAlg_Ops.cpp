@@ -1,4 +1,4 @@
-﻿// Image2DAlg_Ops.cpp —— 通用 2D 算子（C ABI 封装）。
+// Image2DAlg_Ops.cpp —— 通用 2D 算子（C ABI 封装）。
 //
 // 定位：本层是 ShapelyAlg::ImageProcessor 的上层，图像算子一律调用 ImageProcessor，
 // 这里只负责：参数语义（通道/尺寸/模式）、C 容器 <-> cv::Mat 转换、结果结构组装。

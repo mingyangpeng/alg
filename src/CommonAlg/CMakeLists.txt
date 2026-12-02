@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16)
 project(CommonAlg LANGUAGES CXX)
 
 # CommonAlg —— 通用基础模块（算法与 UI 共用，零业务语义）

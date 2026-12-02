@@ -1,4 +1,4 @@
-﻿// CloudIO.cpp —— 点云文件读写（PCD/PLY/TXT）。
+// CloudIO.cpp —— 点云文件读写（PCD/PLY/TXT）。
 // 重型 IO 头只在 .cpp include；显式实例化白名单同 CloudProcessor。
 // Boost 1.68 + MSVC 2022 兼容垫片见 BoostCompat.h（include pcl/io 前必须先引入）。
 

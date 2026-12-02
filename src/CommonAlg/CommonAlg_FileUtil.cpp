@@ -1,4 +1,4 @@
-﻿// CommonAlg_FileUtil.cpp —— 文件与目录基础工具实现（跨平台）。
+// CommonAlg_FileUtil.cpp —— 文件与目录基础工具实现（跨平台）。
 // Windows 用 Win32 API（FindFirstFileA 支持通配），其他平台用 dirent。
 
 #include "include/CommonAlg_FileUtil.h"

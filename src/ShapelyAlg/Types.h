@@ -1,4 +1,4 @@
-﻿#ifndef SHAPELY_TYPES_H
+#ifndef SHAPELY_TYPES_H
 #define SHAPELY_TYPES_H
 
 // shapely 库内部轻量数据结构（公共头文件，零第三方依赖）。

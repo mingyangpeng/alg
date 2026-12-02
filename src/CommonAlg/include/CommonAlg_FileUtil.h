@@ -24,18 +24,54 @@
 extern "C" {
 #endif
 
-/* 读整个文件为 malloc 副本（二进制读，不做编码转换）。
- * 成功：*out 指向 len+1 字节缓冲（末尾附加 NUL），*out_len = 有效字节数；
- * 失败：*out = NULL、*out_len = 0，返回 ALGO_ERR_EMPTY（不存在/读取失败）
- * 或 ALGO_ERR_PARAM（路径空）、ALGO_ERR_NULL（出参空）、ALGO_ERR_MEM。 */
+/* 功能：以二进制方式读取 path 指向的整个文件到新分配的缓冲，不做编码转换；
+ *       成功时 *out 指向 len+1 字节缓冲，前 *out_len 字节为文件原始数据，末字节
+ *       为结尾 NUL。不解析内容、不递归目录、不创建文件。
+ * [in] path：const char*，以 NUL 结尾的 ANSI 文件路径（Windows 下按 936/GBK 码页解释）；
+ *            path == NULL 或空串 → ALGO_ERR_PARAM。
+ * [out] out：char**，接收 malloc 缓冲首地址；out == NULL → ALGO_ERR_NULL；
+ *            函数入口即置 *out = NULL，仅成功时改为有效指针。
+ * [out] out_len：int32_t*，接收文件有效字节数（单位：字节，不含结尾 NUL），
+ *                取值 ∈ [0, INT32_MAX]；out_len == NULL → ALGO_ERR_NULL；
+ *                函数入口即置 *out_len = 0；空文件的有效字节数 == 0 且返回 ALGO_OK。
+ * 返回值：ALGO_OK：读取成功，*out 有效且 *out_len >= 0；
+ *         ALGO_ERR_NULL：out == NULL 或 out_len == NULL；
+ *         ALGO_ERR_PARAM：path == NULL 或 path 为空串；
+ *         ALGO_ERR_EMPTY：fopen 失败（文件不存在、不可读或路径无效）；
+ *         ALGO_ERR_MEM：malloc(data.size() + 1) 失败。
+ *         失败时 *out == NULL 且 *out_len == 0。
+ * 内存所有权：*out 由本模块 malloc 分配，调用方必须用 CommonAlg_FreeString(*out) 释放；
+ *         ALGO_OK 且 *out_len == 0 时仍分配了 1 字节（仅含 NUL），同样需要释放。 */
 COMMONALG_EXPORT int CommonAlg_ReadFileAlloc(const char* path, char** out, int32_t* out_len);
 
-/* 写 len 字节到文件（覆盖，二进制写；父目录须已存在）。
- * 返回 ALGO_OK / ALGO_ERR_PARAM（参数空或 len<0）/ ALGO_ERR_EMPTY（写入失败）。 */
+/* 功能：以二进制方式将 data 的前 len 字节写入 path 指向的文件，覆盖原有内容；
+ *       不做编码转换、不追加、不创建父目录。len == 0 时创建或清空该文件。
+ * [in] path：const char*，以 NUL 结尾的 ANSI 文件路径（Windows 下按 936/GBK 码页解释）；
+ *            path == NULL 或空串 → ALGO_ERR_PARAM；父目录须已存在。
+ * [in] data：const char*，待写入字节缓冲首地址，至少含 len 个可读字节；
+ *            data == NULL → ALGO_ERR_PARAM；函数不修改 data 内容。
+ * [in] len：int32_t，写入字节数，单位：字节，取值 ∈ [0, INT32_MAX]；
+ *           len < 0 → ALGO_ERR_PARAM。
+ * 返回值：ALGO_OK：len 字节全部写入成功；
+ *         ALGO_ERR_PARAM：path == NULL、path 为空串、data == NULL 或 len < 0；
+ *         ALGO_ERR_EMPTY：fopen 失败或 fwrite 实际写入字节数 != len（权限不足、磁盘满等）。
+ * 内存所有权：不分配输出缓冲，不涉及 malloc/free；data 所有权归调用方。 */
 COMMONALG_EXPORT int CommonAlg_WriteFileBytes(const char* path, const char* data, int32_t len);
 
-/* 取扩展名（含点）的 malloc 副本，无扩展名返回空串副本。
- * 返回 ALGO_OK / ALGO_ERR_NULL（out 空）/ ALGO_ERR_PARAM（path 空）/ ALGO_ERR_MEM。 */
+/* 功能：取 path 最后一个路径分隔符之后的最后一个点号起始的扩展名（含前导点），
+ *       复制到新分配的、以 NUL 结尾的缓冲；前导点（隐藏文件，如 ".gitignore"）与
+ *       位于目录名中的点不算扩展名，无扩展名时返回空串副本 ""。仅返回扩展名副本，
+ *       不修改 path、不解析文件内容。
+ * [in] path：const char*，以 NUL 结尾的 ANSI 文件路径（Windows 下按 936/GBK 码页解释）；
+ *            path == NULL 或空串 → ALGO_ERR_PARAM。
+ * [out] out：char**，接收 malloc 缓冲首地址；out == NULL → ALGO_ERR_NULL；
+ *            函数入口即置 *out = NULL，仅成功时改为有效指针。
+ * 返回值：ALGO_OK：成功，*out 指向扩展名副本（无扩展名时内容为 ""）；
+ *         ALGO_ERR_NULL：out == NULL；
+ *         ALGO_ERR_PARAM：path == NULL 或 path 为空串；
+ *         ALGO_ERR_MEM：malloc(ext.size() + 1) 失败。失败时 *out == NULL。
+ * 内存所有权：*out 由本模块 malloc 分配，调用方必须用 CommonAlg_FreeString(*out) 释放；
+ *         无扩展名时仍分配 1 字节（仅含 NUL），同样需要释放。 */
 COMMONALG_EXPORT int CommonAlg_ExtensionAlloc(const char* path, char** out);
 
 #ifdef __cplusplus

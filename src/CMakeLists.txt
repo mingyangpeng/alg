@@ -245,3 +245,10 @@ add_subdirectory(BusinessAlg)
 # 第三方运行时 DLL 收集：函数定义在本文件，调用在 BusinessAlg/CMakeLists.txt
 # 的末尾（add_custom_command(TARGET ...) 要求目标定义与调用在同一目录）。
 # 挂到业务层最顶层 DLL 的 POST_BUILD，不创建附加目标。
+
+# 算子调用示例 + 自检程序（example/）。独立构建 example 时本工程被其
+# add_subdirectory 引入，ALG_STANDALONE_EXAMPLE=ON，此处不再反向纳入避免循环。
+option(ALG_BUILD_EXAMPLES "Build operator API examples" ON)
+if(ALG_BUILD_EXAMPLES AND NOT ALG_STANDALONE_EXAMPLE)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/../example ${CMAKE_BINARY_DIR}/alg_examples)
+endif()

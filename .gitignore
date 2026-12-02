@@ -1,0 +1,53 @@
+# 构建产物
+build/
+build_*/
+output/
+Testing/
+dispatch/render/
+dispatch/archive/   # 大体积历史文档归档不入库，权威文档为 docs/接口文档.md
+
+# 本地工具状态 / 依赖目录
+.mimosa/
+.workbuddy/
+.zcode/
+node_modules/
+
+# 本地回归测试（源码保留在磁盘上，整目录不入库）
+tests/
+
+# 本地测试输出（大体积，不入库）
+sick_depth.png
+sick_depth_view.png
+sick_depth_fov.png
+
+# 编辑器配置
+.vscode/
+
+# 编译中间文件
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.dll
+*.exe
+
+# 临时文件
+*.log
+*.tmp
+_o_*
+#pcl1.9.1的库太大，跳过
+ 
+# Python 工具
+__pycache__/
+*.pyc
+regist_*.txt
+
+# ---- 第三方构建必需文件放行 ----
+# 上面的 output/ 与 *.lib/*.dll/*.exe 规则会误伤第三方库源码，third/ 必须完整入库（Git LFS）：
+!third/**/*.lib
+!third/**/*.dll
+!third/**/*.exe
+#   output/ 规则本意忽略 build/output，却误伤了第三方库源码中名为 output 的目录
+!third/PCL-1.9.1/3rdParty/Boost/include/boost-1_68/boost/test/output/
+!third/nlohmann_json/include/nlohmann/detail/output/

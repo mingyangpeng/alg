@@ -1,0 +1,27 @@
+{
+  "FitPlaneConstrained（method 7）": {
+    "n = 10⁵": null,
+    "n = 5×10⁵": null,
+    "n = 10⁶": null
+  },
+  "filterFarthestPointSample（S = 10000）": {
+    "n = 10⁵": null,
+    "n = 5×10⁵": null,
+    "n = 10⁶": null
+  },
+  "filterVoxelGrid（leaf = 1 mm）": {
+    "n = 10⁵": null,
+    "n = 5×10⁵": null,
+    "n = 10⁶": null
+  },
+  "ToPcl（12 B → 16 B）": {
+    "n = 10⁵": null,
+    "n = 5×10⁵": null,
+    "n = 10⁶": null
+  },
+  "registICP_PointToPoint（降采样至 10⁵ 后）": {
+    "n = 10⁵": null,
+    "n = 5×10⁵": null,
+    "n = 10⁶": null
+  }
+}

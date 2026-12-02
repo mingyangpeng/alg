@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16)
 project(Point3DAlg LANGUAGES CXX)
 
 # 算法源文件（本目录，不含 ComUI 与 tools/；排除测试入口，测试 exe 单独成目标）
@@ -38,8 +38,8 @@ add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
 
 target_include_directories(${PROJECT_NAME}
     PRIVATE
-        ${CMAKE_SOURCE_DIR}/src
-        ${CMAKE_SOURCE_DIR}/src/Shapely3DCore/include  # 配准算法层复用 3D Core 门面
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/Shapely3DCore/include  # 配准算法层复用 3D Core 门面
         ${CMAKE_CURRENT_SOURCE_DIR}/tools            # 配准算法层头文件（R2：不外传）
 )
 
@@ -75,7 +75,7 @@ add_executable(Point3DAlg_RegistTool tools/Point3DAlg_RegistTool.cpp)
 target_link_libraries(Point3DAlg_RegistTool PRIVATE ${PROJECT_NAME})
 target_include_directories(Point3DAlg_RegistTool PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/tools
-    ${CMAKE_SOURCE_DIR}/src/Shapely3DCore       # BoostCompat.h（Boost 1.68 垫片）
+    ${CMAKE_SOURCE_DIR}/Shapely3DCore       # BoostCompat.h（Boost 1.68 垫片）
 )
 if(MSVC)
     # PCL visualization 模板展开段数大，必须 /bigobj

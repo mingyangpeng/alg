@@ -9,7 +9,7 @@ add_library(${PROJECT_NAME} STATIC ${SOURCES})
 
 target_include_directories(${PROJECT_NAME} PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src>   # AlgoTypes.h（错误码 / AlgoBackend）
+    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}>   # AlgoTypes.h（错误码 / AlgoBackend）
     $<INSTALL_INTERFACE:include>
 )
 

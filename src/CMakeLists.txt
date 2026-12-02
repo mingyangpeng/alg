@@ -1,13 +1,47 @@
-﻿cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16)
+project(AlgProject VERSION 1.0.0 LANGUAGES CXX)
 
 # =============================================================================
-# 通用配置：第三方库查找、动态库导出设置、编译选项、部署文件收集
+# 本文件是项目唯一的顶层 CMakeLists.txt（仓库根无 CMakeLists.txt）。
+# cmake-gui / cmake -S 的 source 目录直接选 D:/pmy/alg/src。
+# 仓库根相对本目录为 ..：第三方库 third/ 与输出目录 output/ 都在仓库根。
 # =============================================================================
 
+# 全局 include 目录：AlgoTypes.h 位于本目录（src/），多个头用裸
+# #include "AlgoTypes.h"，必须让所有目标都能搜到 src/。
+include_directories(${CMAKE_SOURCE_DIR})
+
+option(BUILD_SHARED_LIBS "Build shared libraries" ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# 全仓源码为 UTF-8（BOM + 中文注释）；MSVC 默认按代码页 936/GBK 解析会把中文
+# 注释误读为非法标识符并产生 C4819 + 连锁语法错误。全局 /utf-8 覆盖所有目标。
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 # -----------------------------------------------------------------------------
-# 第三方库路径
+# 仓库根与第三方库目录（source = src/，仓库根 = ../）
 # -----------------------------------------------------------------------------
-set(THIRD_PARTY_DIR ${CMAKE_SOURCE_DIR}/third)
+set(ALG_REPO_ROOT ${CMAKE_SOURCE_DIR}/..)
+set(THIRD_PARTY_DIR ${ALG_REPO_ROOT}/third)
+
+# -----------------------------------------------------------------------------
+# 输出目录：动态库/可执行文件/第三方运行时 DLL 统一输出到仓库根 output/
+# （= 部署目录，alg/.gitignore 已忽略）。Release 平铺，Debug 隔离到 output/Debug。
+# -----------------------------------------------------------------------------
+set(ALG_OUTPUT_DIR ${ALG_REPO_ROOT}/output)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${ALG_OUTPUT_DIR})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${ALG_OUTPUT_DIR})
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${ALG_OUTPUT_DIR})
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${ALG_OUTPUT_DIR}/Debug)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG ${ALG_OUTPUT_DIR}/Debug)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_DEBUG ${ALG_OUTPUT_DIR}/Debug)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${ALG_OUTPUT_DIR})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE ${ALG_OUTPUT_DIR})
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${ALG_OUTPUT_DIR})
 
 # -----------------------------------------------------------------------------
 # OpenCV 查找
@@ -69,7 +103,7 @@ function(setup_export_macro target_name)
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src>   # AlgExport.h 所在目录
+            $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}>   # AlgExport.h 所在目录（本文件即 src/）
     )
 endfunction()
 
@@ -249,3 +283,14 @@ add_subdirectory(Shapely3DCore)
 add_subdirectory(Image2DAlg)
 add_subdirectory(Point3DAlg)
 add_subdirectory(BusinessAlg)
+
+# -----------------------------------------------------------------------------
+# 收集第三方运行时 DLL 到仓库根 output/（仅 Windows/MSVC）。
+# 必须在所有子目录之后调用：各 copy_*_dlls 目标由函数创建，deploy_all 依赖它们。
+# -----------------------------------------------------------------------------
+collect_third_party_runtime_dlls()
+
+add_custom_target(deploy_all
+    DEPENDS deploy_runtime_dlls
+    COMMENT "Deploy all runtime DLLs to output directory"
+)

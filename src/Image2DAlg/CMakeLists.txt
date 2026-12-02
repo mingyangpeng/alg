@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16)
 project(Image2DAlg LANGUAGES CXX)
 
 # 算法源文件（本目录，不含 ComUI 相关代码）
@@ -12,9 +12,9 @@ list(FILTER SOURCES EXCLUDE REGEX ".*_CalibTest\\.cpp$")
 add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
 
 target_include_directories(${PROJECT_NAME} PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/CommonAlg/include   # CommonAlg_FileUtil（持久化用）
-    ${CMAKE_SOURCE_DIR}/src/Shapely2DCore/include  # ImageProcessor.h / Shapely2DCore.h
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/CommonAlg/include   # CommonAlg_FileUtil（持久化用）
+    ${CMAKE_SOURCE_DIR}/Shapely2DCore/include  # ImageProcessor.h / Shapely2DCore.h
 )
 
 # 导出宏 + 可见性设置
@@ -28,7 +28,7 @@ endif()
 
 # Eigen（标定求解用，头文件随 PCL 3rdParty）
 target_include_directories(${PROJECT_NAME} PRIVATE
-    ${CMAKE_SOURCE_DIR}/third/PCL-1.9.1/3rdParty/Eigen/eigen3
+    ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Eigen/eigen3
 )
 
 # CommonAlg（标定持久化的文件读写）：R2 要求 DLL 间链接一律 PRIVATE，

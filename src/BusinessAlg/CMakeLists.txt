@@ -17,8 +17,8 @@ list(FILTER SOURCES EXCLUDE REGEX ".*_test\\.cpp$")
 add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
 
 target_include_directories(${PROJECT_NAME} PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/Shapely2DCore/include   # Geom.h（2D 门面）
-    ${CMAKE_SOURCE_DIR}/src/Shapely3DCore/include   # StereoCore.h（3D 门面）
+    ${CMAKE_SOURCE_DIR}/Shapely2DCore/include   # Geom.h（2D 门面）
+    ${CMAKE_SOURCE_DIR}/Shapely3DCore/include   # StereoCore.h（3D 门面）
 )
 
 # 导出宏 + 可见性设置

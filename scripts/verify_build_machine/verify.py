@@ -253,7 +253,7 @@ def generator_for(version_text, env):
 
 def cmake_configure_and_build(build_dir, env, generator, report, logs_dir):
     build_dir.mkdir(parents=True, exist_ok=True)
-    cmd = ["cmake", "-S", str(ROOT), "-B", str(build_dir)]
+    cmd = ["cmake", "-S", str(ROOT / "src"), "-B", str(build_dir)]
     if generator:
         cmd += ["-G", generator, "-A", "x64"]
     report.passed("CMake 配置", " ".join(cmd))

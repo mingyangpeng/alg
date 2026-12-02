@@ -23,13 +23,11 @@
 
 ```bat
 :: 1. 配置（Visual Studio 2022 生成器）
-cmake -S . -B build -G "Visual Studio 17 2022"
+cmake -S src -B build -G "Visual Studio 17 2022"   :: source 选 src/（顶层 CMakeLists 在 src/）
 
 :: 2. 构建（Release 全量）
 cmake --build build --config Release
 
-:: 3. 测试（20 项注册 ctest；构建机执行）
-ctest --test-dir build -C Release
 
 :: 4. 产物位置
 ::    build/output/Release/

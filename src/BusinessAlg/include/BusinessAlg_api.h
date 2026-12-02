@@ -32,8 +32,12 @@ extern "C" {
  * ComputeRegionRatio 入口用 std::once_flag 补做一次。 */
 BUSINESSALG_EXPORT int BusinessAlg_Init(void);
 
-/* 本 DLL 编译时锁定的 ABI 版本与构建信息串（§3.4）。 */
+/* 本 DLL 编译时锁定的 ABI 版本（ALGO_ABI_VERSION，初始 1）。
+ * 宿主/能力层 Init 握手逐项比对；不等即拒绝服务（REL4）。 */
 BUSINESSALG_EXPORT uint32_t BusinessAlg_GetAbiVersion(void);
+
+/* 构建信息静态字符串（编译器版本、运行时库、C++ 标准、第三方版本、ABI 版本）。
+ * 静态存储，无需释放；同构建矩阵下 6 个 DLL 的串逐项一致（§3.4）。 */
 BUSINESSALG_EXPORT const char* BusinessAlg_GetBuildInfo(void);
 
 // @comui-node-begin

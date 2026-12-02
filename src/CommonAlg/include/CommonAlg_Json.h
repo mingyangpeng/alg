@@ -40,6 +40,9 @@ COMMONALG_EXPORT int CommonAlg_JsonHas(CommonAlg_JsonDocH doc, const char* key, 
 
 /* 缺键/非数值时返回 ALGO_ERR_EMPTY，*out 保持不变。 */
 COMMONALG_EXPORT int CommonAlg_JsonGetDouble(CommonAlg_JsonDocH doc, const char* key, double* out);
+
+/* 取 32 位整数值：键不存在或非数值时返回 ALGO_ERR_EMPTY，*out 保持不变；
+ * doc 为 NULL 或 key 为 NULL 时返回 ALGO_ERR_NULL。 */
 COMMONALG_EXPORT int CommonAlg_JsonGetInt(CommonAlg_JsonDocH doc, const char* key, int32_t* out);
 
 /* 字符串副本：*out 由本模块 malloc（含结尾 NUL），用 CommonAlg_FreeString 释放。
@@ -59,6 +62,8 @@ COMMONALG_EXPORT int CommonAlg_JsonGetGroupAlloc(CommonAlg_JsonDocH doc, const c
 COMMONALG_EXPORT int CommonAlg_JsonGetArrayAtAlloc(CommonAlg_JsonDocH doc, const char* key,
                                                    int32_t index, double** out, int32_t* out_count);
 
+/* 释放 JsonLoad/JsonParse 返回的文档句柄：内部释放整棵 JSON 树，
+ * 调用后该 doc 及由它派生的所有指针失效。doc 为 NULL 时为空操作，可重复调用。 */
 COMMONALG_EXPORT void CommonAlg_JsonRelease(CommonAlg_JsonDocH doc);
 
 #ifdef __cplusplus

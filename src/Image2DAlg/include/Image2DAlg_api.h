@@ -1247,6 +1247,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitCircleRobust(const float* xy, int count, dou
                                                  Image2DAlg_CircleFit* out,
                                                  int** out_inliers, int* out_inlier_count);
 
+/* 释放 Image2DAlg_FitCircleRobust 等输出的局内点索引数组（库 malloc）。
+ * inliers 为 NULL 时为空操作；释放后该指针失效，禁止再次使用或重复释放。 */
 IMAGE2DALG_EXPORT void Image2DAlg_FreeInliers(int* inliers);
 
 /// 椭圆拟合（cv::fitEllipse 代数拟合）。
@@ -1258,8 +1260,14 @@ typedef struct Image2DAlg_EllipseFit {
     double angle;         // 旋转角（度，OpenCV 约定）
 } Image2DAlg_EllipseFit;
 
+/* 椭圆拟合：cv::fitEllipse 输出中心、轴长与角度。
+ * [in]  xy    点集，float[count*2]，x/y 交错，单位像素
+ * [in]  count 点数，>= 5；xy 坐标先取整后拟合
+ * [out] out   椭圆参数（中心 cx/cy、轴长 width/height、角度 angle）
+ * 返回：0 成功；-1 xy 或 out 为 NULL；-3 count < 5 或拟合结果轴长 <= 0；
+ *       -99 OpenCV 异常。 */
 IMAGE2DALG_EXPORT int Image2DAlg_FitEllipse(const float* xy, int count,
-                                            Image2DAlg_EllipseFit* out);
+                                             Image2DAlg_EllipseFit* out);
 
 // @comui-node-begin
 // {
@@ -1306,6 +1314,12 @@ typedef struct Image2DAlg_RectFit {
     double angle;         // 旋转角（度，OpenCV RotatedRect 约定）
 } Image2DAlg_RectFit;
 
+/* 最小外接矩形拟合：输出中心、宽高与旋转角。
+ * [in]  xy    点集，float[count*2]，x/y 交错，单位像素
+ * [in]  count 点数，>= 3；xy 坐标先取整后拟合
+ * [out] out   矩形参数（中心 cx/cy、宽 width、高 height、角度 angle）
+ * 返回：0 成功；-1 xy 或 out 为 NULL；-3 count < 3 或结果轴长 <= 0（点共线）；
+ *       -99 OpenCV 异常。 */
 IMAGE2DALG_EXPORT int Image2DAlg_FitRect(const float* xy, int count, Image2DAlg_RectFit* out);
 
 /// 多项式拟合 y = Σ coef[i]·x^i（最小二乘，SVD 求解）。
@@ -1318,8 +1332,15 @@ typedef struct Image2DAlg_PolyFit {
     double rms;       // 残差均方根（y 方向，与坐标同单位）
 } Image2DAlg_PolyFit;
 
+/* 多项式曲线拟合：最小二乘解 y = coef[0] + coef[1]x + ... + coef[degree]·x^degree。
+ * [in]  xy    点集，float[count*2]，x/y 交错，单位像素
+ * [in]  count 点数，>= degree + 1
+ * [in]  degree 多项式次数，取值 1~5；超出返回 -3
+ * [out] out   系数数组 coef[6]（仅前 degree+1 项有效）、degree、拟合 RMS 残差 rms
+ * 返回：0 成功；-1 xy 或 out 为 NULL；-3 degree 不在 1~5、count < degree+1
+ *       或 SVD 求解失败；-99 OpenCV 异常。 */
 IMAGE2DALG_EXPORT int Image2DAlg_FitPoly(const float* xy, int count, int degree,
-                                         Image2DAlg_PolyFit* out);
+                                          Image2DAlg_PolyFit* out);
 
 // ---------------- 霍夫检测（封装 ImageProcessor 23 节） ----------------
 
@@ -1632,7 +1653,11 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeCircles(Image2DAlg_CircleFit* circles);
 
 /// 释放测量结果数组（直接 free 指针本身；NULL 安全；调用方自行置空）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeBlobs(Image2DAlg_Blob* blobs);
+
+/// 释放轮廓信息数组（Image2DAlg_FindContours 等输出；free 指针本身；NULL 安全）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeContours(Image2DAlg_ContourInfo* contours);
+
+/// 释放凸缺陷数组（Image2DAlg_ConvexityDefects 输出；free 指针本身；NULL 安全）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeDefects(Image2DAlg_Defect* defects);
 
 // ---------------- 几何变换（标定对齐 / 坐标校正用） ----------------
@@ -1866,6 +1891,7 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitRectsFromBinary(const Image2DAlg_Image* in,
                                                     Image2DAlg_RectFit** out_rects,
                                                     int* out_count);
 
+/// 释放矩形拟合结果数组（Image2DAlg_FitRectsFromBinary 等输出；free 指针本身；NULL 安全）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeRectFits(Image2DAlg_RectFit* rects);
 
 // @comui-node-begin
@@ -1900,6 +1926,7 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitLinesFromBinary(const Image2DAlg_Image* in,
                                                     Image2DAlg_LineFit** out_lines,
                                                     int* out_count);
 
+/// 释放直线拟合结果数组（Image2DAlg_FitLines 等输出；free 指针本身；NULL 安全）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeLineFits(Image2DAlg_LineFit* lines);
 
 
@@ -1949,6 +1976,7 @@ IMAGE2DALG_EXPORT int Image2DAlg_ORBAlign(const Image2DAlg_Image* in1,
                                           Image2DAlg_OrbMatch** out_matches, int* out_count,
                                           int* out_inliers);
 
+/// 释放 ORB 特征匹配结果数组（各 Match 系列输出；free 指针本身；NULL 安全）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeOrbMatches(Image2DAlg_OrbMatch* matches);
 
 

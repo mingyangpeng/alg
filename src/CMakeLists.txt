@@ -49,10 +49,10 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${ALG_OUTPUT_DIR})
 find_package(OpenCV REQUIRED PATHS ${THIRD_PARTY_DIR}/opencv-4.4.0 NO_DEFAULT_PATH)
 
 # -----------------------------------------------------------------------------
-# PCL 查找（3D 链必选：Shapely3DCore 与 Point3DAlg 依赖 PCL 1.9.1；
+# PCL 查找（3D 链必选：Shapely3DCore 与 Point3DAlg 依赖 PCL 1.15.1；
 # 与 OpenCV 查找同级 REQUIRED，无 PCL_FOUND 降级路径——docs/架构设计.md §5.4）
 # -----------------------------------------------------------------------------
-find_package(PCL REQUIRED PATHS ${THIRD_PARTY_DIR}/PCL-1.9.1 NO_DEFAULT_PATH)
+find_package(PCL REQUIRED PATHS ${THIRD_PARTY_DIR}/PCL-1.15.1 NO_DEFAULT_PATH)
 
 # -----------------------------------------------------------------------------
 # nlohmann/json（header-only，直接引头文件目录）
@@ -204,18 +204,23 @@ function(collect_third_party_runtime_dlls target_name)
     file(GLOB OPENCV_DLLS ${THIRD_PARTY_DIR}/opencv-4.4.0/x64/vc16/bin/*.dll
                         ${THIRD_PARTY_DIR}/opencv-4.4.0/bin/*.dll
                         ${THIRD_PARTY_DIR}/opencv-4.4.0/*.dll)
-    # PCL DLLs（含 3rdParty：OpenNI2 被 pcl_io 直接依赖，缺失会导致整链加载失败）
-    file(GLOB PCL_DLLS ${THIRD_PARTY_DIR}/PCL-1.9.1/bin/*.dll
-                      ${THIRD_PARTY_DIR}/PCL-1.9.1/*.dll
-                      ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/OpenNI2/Redist/*.dll)
+    # PCL DLLs（1.15.1 AllInOne 自带全部运行时；OpenNI2 已不再随包发布，本项目不使用）
+    file(GLOB PCL_DLLS ${THIRD_PARTY_DIR}/PCL-1.15.1/bin/*.dll
+                      ${THIRD_PARTY_DIR}/PCL-1.15.1/*.dll)
     # Boost DLLs (PCL 依赖)
-    file(GLOB BOOST_DLLS ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Boost/bin/*.dll
+    file(GLOB BOOST_DLLS ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Boost/bin/*.dll
                           ${THIRD_PARTY_DIR}/boost_*/lib64-msvc-*/*.dll
                           ${THIRD_PARTY_DIR}/boost_*/stage/lib/*.dll)
     # GEOS DLLs
     file(GLOB GEOS_DLLS ${THIRD_PARTY_DIR}/geos-*/bin/*.dll)
+    # VTK 9.4 DLLs（PCL 1.15.1 的 pcl_io/pcl_visualization 动态依赖 VTK；
+    # 1.9.1 的 VTK 8.1 静态链接进 pcl_visualization，无需单独拷贝）。
+    # 只拷 Release 版，排除 -gd.dll 调试版。
+    file(GLOB VTK_ALL_DLLS ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/VTK/bin/*.dll)
+    set(VTK_DLLS ${VTK_ALL_DLLS})
+    list(FILTER VTK_DLLS EXCLUDE REGEX "-gd\\.dll$")
 
-    set(ALL_RUNTIME_DLLS ${OPENCV_DLLS} ${PCL_DLLS} ${BOOST_DLLS} ${GEOS_DLLS})
+    set(ALL_RUNTIME_DLLS ${OPENCV_DLLS} ${PCL_DLLS} ${BOOST_DLLS} ${GEOS_DLLS} ${VTK_DLLS})
     if(ALL_RUNTIME_DLLS)
         add_custom_command(TARGET ${target_name} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}

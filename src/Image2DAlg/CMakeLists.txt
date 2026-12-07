@@ -28,7 +28,7 @@ endif()
 
 # Eigen（标定求解用，头文件随 PCL 3rdParty）
 target_include_directories(${PROJECT_NAME} PRIVATE
-    ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Eigen/eigen3
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Eigen3/include
 )
 
 # CommonAlg（标定持久化的文件读写）：R2 要求 DLL 间链接一律 PRIVATE，

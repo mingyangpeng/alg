@@ -361,7 +361,7 @@ CloudProcessorImpl<PointT>::filterRemoveNonFinite(const CloudConstPtr& src)
     CloudPtr out(new pcl::PointCloud<PointT>);
     std::vector<int> mapping;
     pcl::removeNaNFromPointCloud(*src, *out, mapping);
-    // removeNaN 只查 NaN；这里再兜底 Inf（PCL 的 pcl_isfinite 判断覆盖两者，
+    // removeNaN 只查 NaN；这里再兜底 Inf（pcl::isFinite 判断覆盖两者，
     // 但旧版 removeNaN 实现只比较自身，故显式过滤一遍）
     CloudPtr clean(new pcl::PointCloud<PointT>);
     clean->reserve(out->size());
@@ -998,7 +998,7 @@ CloudProcessorImpl<PointT>::featureFPFH(const CloudConstPtr& src,
         return nullptr;
     bool has_valid_normal = false;
     for (const pcl::Normal& n : normals->points)
-        if (pcl_isfinite(n.normal_x) && pcl_isfinite(n.normal_y) && pcl_isfinite(n.normal_z) &&
+        if (pcl::isFinite(n) &&
             (n.normal_x != 0.0f || n.normal_y != 0.0f || n.normal_z != 0.0f)) {
             has_valid_normal = true;
             break;
@@ -2356,7 +2356,7 @@ bool CloudProcessorImpl<PointT>::registICP_PointToPlane(const CloudConstPtr& sou
     size_t valid = 0;
     for (size_t i = 0; i < targetN->size(); ++i) {
         const pcl::Normal& n = (*target_normals)[i];
-        if (pcl_isfinite(n.normal_x) && pcl_isfinite(n.normal_y) && pcl_isfinite(n.normal_z)) {
+        if (pcl::isFinite(n)) {
             (*targetN)[i].normal_x = n.normal_x;
             (*targetN)[i].normal_y = n.normal_y;
             (*targetN)[i].normal_z = n.normal_z;
@@ -2741,9 +2741,49 @@ void CloudProcessorImpl<PointT>::treeOctreeVoxelSearch(const CloudConstPtr& src,
         return;
     if (resolution <= 0)
         resolution = 1.0;
+    // 缺陷修复（test3d_search 暴露）：PCL Octree 默认以首点 ±resolution/2 为包围盒
+    // 并在插入时动态扩展，体素网格原点随点序漂移；更严重的是查询点落在包围盒外时
+    // genOctreeKeyforPoint 生成越界键，findLeaf 按低位截断命中任意叶节点（实测
+    // 远端查询返回整片点云）。这里把包围盒锚定到 floor(min/res) 世界网格，跨度取
+    // 2^n·resolution（PCL getKeyBitSize 会对非 2^n 跨度对称扩边，引入半格偏移），
+    // 并在查询前做包围盒守卫，保证 floor 体素语义稳定且越界查询返回 0 命中。
+    double pmin[3] = {std::numeric_limits<double>::infinity(),
+                      std::numeric_limits<double>::infinity(),
+                      std::numeric_limits<double>::infinity()};
+    double pmax[3] = {-std::numeric_limits<double>::infinity(),
+                      -std::numeric_limits<double>::infinity(),
+                      -std::numeric_limits<double>::infinity()};
+    for (const PointT& p : src->points) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+            continue;
+        const double v[3] = {p.x, p.y, p.z};
+        for (int i = 0; i < 3; ++i) {
+            pmin[i] = std::min(pmin[i], v[i]);
+            pmax[i] = std::max(pmax[i], v[i]);
+        }
+    }
+    if (!(pmin[0] <= pmax[0]))
+        return;   // 无非有限点
+    double lo[3];
+    double hi[3];
+    for (int i = 0; i < 3; ++i) {
+        const double firstCell = std::floor(pmin[i] / resolution);
+        const double lastCell = std::floor(pmax[i] / resolution);
+        int spanCells = 1;
+        const int needCells = static_cast<int>(lastCell - firstCell) + 2;
+        while (spanCells < needCells)
+            spanCells *= 2;
+        lo[i] = firstCell * resolution;
+        hi[i] = lo[i] + spanCells * resolution;
+    }
     pcl::octree::OctreePointCloudSearch<PointT> oct((float)resolution);
     oct.setInputCloud(src);
+    oct.defineBoundingBox(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
     oct.addPointsFromInputCloud();
+    for (int i = 0; i < 3; ++i) {
+        if (!(query_point[i] >= lo[i] && query_point[i] < hi[i]))
+            return;   // 查询点不在树覆盖的体素网格内 → 0 命中
+    }
     std::vector<int> vidx;
     if (oct.voxelSearch(makeQueryPoint<PointT>(query_point), vidx))
         out_indices = std::move(vidx);
@@ -2936,7 +2976,7 @@ pcl::PointCloud<pcl::PointNormal>::Ptr makePointNormalCloud(
         const PointT& p = src[i];
         const pcl::Normal& n = normals[i];
         if (!pcl::isFinite(p) ||
-            !pcl_isfinite(n.normal_x) || !pcl_isfinite(n.normal_y) || !pcl_isfinite(n.normal_z))
+            !pcl::isFinite(n))
             continue;
         // 零长度法线同样无法提供方向信息
         if (n.normal_x == 0.0f && n.normal_y == 0.0f && n.normal_z == 0.0f)
@@ -3774,8 +3814,17 @@ HeightMap CloudProcessorImpl<PointT>::cloudToHeightMap(const CloudConstPtr& src,
     if (!any)
         return hm;
 
-    const double wD = std::floor((x1 - x0) / cell) + 1.0;
-    const double hD = std::floor((y1 - y0) / cell) + 1.0;
+    // 浮点步长边界修正（2026-12-05 heightmap 自检暴露）：cell=0.1f、
+    // 点 x 从 0 到 1.0f 时 (x1-x0)/cell = 9.99999985，直接 floor 得 10 列
+    // （数学上应 11 列），末点与 x=0.9 落入同格被合并（mode 0 取 max 后
+    // 丢失真值）。尺寸与落格统一加相对容差 eps（相对 1e-6、封顶 1e-3 格，
+    // 始终 < 1 格），覆盖 float 步长/坐标的 ~1e-7 量级表示误差。
+    const double spanX = (x1 - x0) / cell;
+    const double spanY = (y1 - y0) / cell;
+    const double spanMax = std::max(std::fabs(spanX), std::fabs(spanY));
+    const double eps = 1e-6 * std::min(std::max(1.0, spanMax), 1000.0);
+    const double wD = std::floor(spanX + eps) + 1.0;
+    const double hD = std::floor(spanY + eps) + 1.0;
     constexpr double kMaxCells = 20000000.0;   // 2000 万（80MB float + 20MB mask）
     // A4：先在 double 域比较栅格格数，再 cast 为 int。
     // 原顺序先 cast 为 int 再比较；cell 极小时 floor 结果超出 int 范围，
@@ -3802,8 +3851,8 @@ HeightMap CloudProcessorImpl<PointT>::cloudToHeightMap(const CloudConstPtr& src,
     for (const PointT& p : src->points) {
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
             continue;
-        const int col = (int)std::floor(((double)p.x - x0) / cell);
-        const int row = (int)std::floor(((double)p.y - y0) / cell);
+        const int col = (int)std::floor(((double)p.x - x0) / cell + eps);
+        const int row = (int)std::floor(((double)p.y - y0) / cell + eps);
         if (col < 0 || row < 0 || col >= width || row >= height)
             continue;   // 浮点边界保护（理论上不会发生）
         const size_t idx = (size_t)row * (size_t)width + (size_t)col;
@@ -3866,8 +3915,15 @@ HeightMap CloudProcessorImpl<PointT>::thicknessMap(const CloudConstPtr& top,
     if (!any)
         return hm;
 
-    const double wD = std::floor((x1 - x0) / cell) + 1.0;
-    const double hD = std::floor((y1 - y0) / cell) + 1.0;
+    // 浮点步长边界修正（与 CloudToHeightMap 同口径）：cell=0.1f、点 x=0..1
+    // 时 (x1-x0)/cell = 9.99999985，直接 floor 得 10 列（数学上应 11）。
+    // 尺寸与落格统一加相对容差 eps（相对 1e-6、封顶 1e-3 格，始终 < 1 格）。
+    const double tSpanX = (x1 - x0) / cell;
+    const double tSpanY = (y1 - y0) / cell;
+    const double tSpanMax = std::max(std::fabs(tSpanX), std::fabs(tSpanY));
+    const double tEps = 1e-6 * std::min(std::max(1.0, tSpanMax), 1000.0);
+    const double wD = std::floor(tSpanX + tEps) + 1.0;
+    const double hD = std::floor(tSpanY + tEps) + 1.0;
     constexpr double kMaxCells = 20000000.0;
     // A4：先在 double 域比较栅格格数，再 cast 为 int。
     // 原顺序先 cast 为 int 再比较；cell 极小时 floor 结果超出 int 范围，
@@ -3894,8 +3950,8 @@ HeightMap CloudProcessorImpl<PointT>::thicknessMap(const CloudConstPtr& top,
         for (const PointT& p : c->points) {
             if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
                 continue;
-            const int col = (int)std::floor(((double)p.x - x0) / cell);
-            const int row = (int)std::floor(((double)p.y - y0) / cell);
+            const int col = (int)std::floor(((double)p.x - x0) / cell + tEps);
+            const int row = (int)std::floor(((double)p.y - y0) / cell + tEps);
             if (col < 0 || row < 0 || col >= width || row >= height)
                 continue;
             const size_t idx = (size_t)row * (size_t)width + (size_t)col;

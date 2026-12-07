@@ -36,8 +36,11 @@ sick_depth_fov.png
 *.log
 *.tmp
 _o_*
-#pcl1.9.1的库太大，跳过
- 
+# PCL 1.15.1 的 AllInOne 二进制（2.3 GB / 1029 个 LFS 对象）不入库：
+# 由 scripts/setup_pcl115.cmd 从本机 D:\PCL-1.15.1 安装目录按需拷回。
+# 放在放行规则之后，确保 !third/**/*.lib|dll|exe 不会把它重新放行。
+third/PCL-1.15.1/
+
 # Python 工具
 __pycache__/
 *.pyc

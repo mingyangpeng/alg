@@ -59,3 +59,9 @@ endfunction()
 add_alg_example(example_core    core/core_example.cpp)
 add_alg_example(example_image2d image2d/image2d_example.cpp)
 add_alg_example(example_point3d point3d/point3d_example.cpp)
+
+# 3D 接口逐项自检：按功能分组，每组独立 exe，退出码 0 = 全通过。
+add_alg_example(test3d_search  test3d/search_example.cpp)
+add_alg_example(test3d_measure test3d/measure_example.cpp)
+add_alg_example(test3d_feature test3d/feature_example.cpp)
+add_alg_example(test3d_heightmap test3d/heightmap_example.cpp)

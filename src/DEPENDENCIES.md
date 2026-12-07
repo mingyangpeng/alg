@@ -29,16 +29,22 @@
 ### PCL (Point Cloud Library)
 | 项目 | 版本 | 用途 | 目录 |
 |------|------|------|------|
-| PCL | 1.9.1 | 3D 点云处理、配准、滤波、特征、分割 | `third/PCL-1.9.1/` |
+| PCL | 1.15.1 | 3D 点云处理、配准、滤波、特征、分割 | `third/PCL-1.15.1/`（本机生成，不入库） |
+
+**获取方式：** PCL 1.15.1 AllInOne 二进制约 2.3 GB（1029 个 Git LFS 对象），
+不纳入版本库；用官方安装包 `PCL-1.15.1-AllInOne-msvc2022-win64.exe`
+静默安装到 `D:\PCL-1.15.1`（NSIS `/S /D=D:\PCL-1.15.1`，短路径绕开 Windows
+260 字符限制），再运行 `scripts/setup_pcl115.cmd` 拷回 `third/PCL-1.15.1`。
+该目录已被 `.gitignore` 忽略。新机器 clone 后必须先执行这两步才能编译 3D 链。
 
 **模块依赖：**
-- common, io, filters, features, kdtree, keypoints, octree, registration, sample_consensus, segmentation, surface, visualization（全仓实际 include 的 12 个子模块；search 经 kdtree 传递依赖，部署目录全量收集 20 个 pcl_*_release.dll）
+- common, io, filters, features, kdtree, keypoints, octree, registration, sample_consensus, segmentation, surface, visualization（全仓实际 include 的 12 个子模块；search 经 kdtree 传递依赖）
 
-**传递依赖：**
-- Boost 1.68 (system, filesystem, thread, date_time, iostreams, serialization)
-- Eigen 3.3+
+**传递依赖（随 AllInOne 包）：**
+- Boost 1.87（system, filesystem, thread, date_time, iostreams, serialization）
+- Eigen 3.4（目录名 `3rdParty/Eigen3`，CMake 路径为 `3rdParty/Eigen3/include`）
 - FLANN 1.9+
-- VTK 8.2+ (可选，仅 visualization 模块)
+- VTK 9.4（动态 DLL，CMake 部署规则从 `3rdParty/VTK/bin` 拷贝 Release 版；PCL 1.9.1 的 VTK 8.1 为静态链接）
 - Qhull 2015.2+
 
 **Boost 兼容性说明：** Shapely3DCore 通过 `src/Shapely3DCore/BoostCompat.h` 垫片支持

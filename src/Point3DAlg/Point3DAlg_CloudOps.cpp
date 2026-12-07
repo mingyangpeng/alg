@@ -2234,6 +2234,9 @@ int Point3DAlg_ReconstructSurface(const Point3DAlg_PointCloud* in, int type,
         shapely::Mesh3d mesh;   // valid=false 默认 → 映射 -2
         switch (type) {
         case 0: {   // convexHull：本层直接调 PCL（CloudProcessor 同名算子只回顶点云）
+            // api.h §9.12：params 数量不符 → -3；type 0 为"无参数"，多传参数
+            // 同样属于布局不符（缺陷实测：原实现未校验 n，传 1 个参数仍返回 0）。
+            if (n != 0) return -3;
             pcl::ConvexHull<pcl::PointXYZ> hull;   // M10 白名单：Q15 二期下沉项
             hull.setInputCloud(src);
             pcl::PointCloud<pcl::PointXYZ> hullPts;

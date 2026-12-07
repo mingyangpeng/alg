@@ -69,7 +69,7 @@ private_third_party_libs(${PROJECT_NAME} OPENCV JSON PCL)
 
 # -----------------------------------------------------------------------------
 # 配准交互工具（PCLVisualizer + 键盘，独立 exe，不属 ComUI 算子）
-#   PCL 1.9.1 的 pcl_visualization 静态链接了 VTK，无需额外 VTK 运行时 DLL
+#   PCL 1.15.1 的 pcl_visualization 静态链接了 VTK，无需额外 VTK 运行时 DLL
 # -----------------------------------------------------------------------------
 add_executable(Point3DAlg_RegistTool tools/Point3DAlg_RegistTool.cpp)
 target_link_libraries(Point3DAlg_RegistTool PRIVATE ${PROJECT_NAME})
@@ -97,16 +97,16 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 # -----------------------------------------------------------------------------
 set(POINT3D_TOOL_THIRD_PARTY_INCLUDES
     ${PCL_INCLUDE_DIRS}
-    ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Boost/include
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Boost/include
     ${THIRD_PARTY_DIR}/nlohmann_json/single_include
 )
 target_include_directories(Point3DAlg_RegistTool PRIVATE ${POINT3D_TOOL_THIRD_PARTY_INCLUDES})
 # PCL_LIBRARIES 中 boost/qhull/flann 以裸库名出现（无完整路径），需显式
 # 提供 lib 搜索目录，否则链接期 LNK1104 找不到 libboost_*.lib。
 target_link_directories(Point3DAlg_RegistTool PRIVATE
-    ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Boost/lib
-    ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/Qhull/lib
-    ${THIRD_PARTY_DIR}/PCL-1.9.1/3rdParty/FLANN/lib)
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Boost/lib
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Qhull/lib
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/FLANN/lib)
 # 工具源直接 include tools/*.h（内含 pcl::PointCloud、CommonAlg C ABI），
 # Point3DAlg.dll 对这些依赖是 PRIVATE，不向链接方传播，需显式补齐。
 target_link_libraries(Point3DAlg_RegistTool PRIVATE CommonAlg ${PCL_LIBRARIES} ${VTK_LIBRARIES})

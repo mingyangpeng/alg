@@ -1,7 +1,7 @@
 // [L4 边界] 点云/网格/高度图文件读写实现。
 // CloudIO_Impl.cpp —— 点云文件读写（PCD/PLY/TXT）。
 // 重型 IO 头只在 .cpp include；显式实例化白名单同 CloudProcessor。
-// Boost 1.68 + MSVC 2022 兼容垫片见 BoostCompat.h（include pcl/io 前必须先引入）。
+// Boost iostreams 兼容垫片见 BoostCompat.h（include pcl/io 前先引入；当前 1.15.1+Boost 1.87 下为空操作）。
 
 #include "BoostCompat.h"
 

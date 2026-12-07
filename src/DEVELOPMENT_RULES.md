@@ -45,7 +45,7 @@
 │   │   └── Shapely2DCore_test.cpp
 │   ├── Shapely3DCore/              # DLL：3D 点云原子算子与组合（PCL 必选，零 GEOS）
 │   │   ├── CMakeLists.txt
-│   │   ├── BoostCompat.h           # PCL / Boost 1.68 垫片
+│   │   ├── BoostCompat.h           # PCL / Boost iostreams 垫片
 │   │   ├── README.md
 │   │   ├── include/                # 一门面类一文件；Shapely3DCore.h 为总入口
 │   │   ├── src/l1_base/ l2_atom/ l3_compose/ l4_boundary/  # FitUtil.h 属 L2
@@ -151,7 +151,7 @@
 | 编译器 | 同一 MSVC 版本（当前 MSVC 2019+，C++17） |
 | 运行时库 | 全部 `/MD`（Release）/ `/MDd`（Debug），禁止混用 |
 | `_ITERATOR_DEBUG_LEVEL` | 随运行时库自动一致；禁止手工指定 |
-| 第三方库 | OpenCV 4.4.0、PCL 1.9.1、GEOS 3.15.0、Boost 1.68（静态）、Eigen 3.3+，全部取自 `third/` 同一份 |
+| 第三方库 | OpenCV 4.4.0、PCL 1.15.1、GEOS 3.15.0、Boost 1.87（静态）、Eigen 3.4.0，全部取自 `third/` 同一份 |
 | 配置 | Debug 与 Release DLL 不得混装 |
 
 机械检查三道：
@@ -401,7 +401,7 @@ ninja deploy_all
 | 库 | 版本 | 位置 | 用途 |
 |---|---|---|---|
 | OpenCV | 4.4.0 | `third/opencv-4.4.0/` | 2D 图像算子；3D 链一期保留 |
-| PCL | 1.15.1 | 归档 `third/PCL-1.15.1.tar.gz`（LFS）→ 解压到 `third/PCL-1.15.1/` | 3D 点云算子（必选）； clone 后运行 `scripts/setup_pcl115.cmd` 从归档解压 |
+| PCL | 1.15.1 | `third/PCL-1.15.1/`（入库；二进制走 LFS） | 3D 点云算子（必选）； clone 后 `git lfs pull`，再运行 `scripts/setup_pcl115.cmd` 校验完整性 |
 | GEOS | 3.15.0 | `third/geos-3.15.0/` | 2D 几何布尔运算 |
 | Boost / Eigen / FLANN | Boost 1.87、Eigen 3.4（目录 `Eigen3`） | 随 PCL 1.15.1 的 `3rdParty/` | 数学与 PCL 依赖 |
 | nlohmann_json | header-only | `third/nlohmann_json/single_include` | JSON 配置解析 |

@@ -1,12 +1,16 @@
 // [L2/L3 内部实现] PCL 点云算子；公共面为按族门面。
 // CloudProcessorImpl.cpp —— PCL 点云算子实现。
 // 显式实例化白名单：pcl::PointXYZ / PointXYZI / PointXYZRGB（文末）。
-// 注意（PCL 1.9 + MSVC 踩坑记录）：
+// 注意（PCL + MSVC 踩坑记录，1.9.1 时代踩到、1.15.1 复核仍适用）：
 //   * 算法重头文件（filters/segmentation/registration/...）只在本 .cpp include，
 //     公共头零模板传染；
-//   * LMEDS/MSAC 在部分 SAC 模型（球/圆柱）不支持，底层回退 RANSAC；
-//   * Harris3D/ISS 需要 pcl::PointCloud<pcl::PointXYZ> 中转（只支持 XYZ 输入）；
-//   * PCL 点型不能聚合初始化/互赋值（PointXYZRGB），用 makeQueryPoint 逐字段。
+//   * 球/圆柱/圆锥在本层固定走 RANSAC——不是 PCL 限制（两版模型层都实现了
+//     getDistancesToModel，MSAC/LMEDS 理论可跑），而是本层为避免法线角度项与评分
+//     口径差异主动不切换；
+//   * Harris3D/ISS 统一转 pcl::PointCloud<pcl::PointXYZ> 再算：两者在 1.15.1 均为
+//     全模板（无条件 include impl），转换是本库点型白名单策略，非 PCL 限制；
+//   * 点型统一用 makeQueryPoint 逐字段赋值：1.9.1 的点型没有三浮点构造，
+//     1.15.1 才支持 PointXYZRGB{x,y,z}（impl/point_types.hpp），逐字段跨版本最稳。
 
 #include "CloudProcessorImpl.h"
 #include "FitUtil.h"
@@ -1115,16 +1119,18 @@ template <typename PointT>
 typename CloudProcessorImpl<PointT>::CloudPtr
 CloudProcessorImpl<PointT>::keypointHarris3D(const CloudConstPtr& src, double radius, double threshold)
 {
-    // Harris3D 只支持 PointXYZ 输入（内部用强度），先转 XYZ
+    // Harris3D 转 PointXYZ 再算：本库点型白名单策略（Harris/ISS 均为全模板，PCL 不限点型）
     if (!src || src->empty())
         return nullptr;
     pcl::PointCloud<pcl::PointXYZ>::Ptr xyz(new pcl::PointCloud<pcl::PointXYZ>);
     pcl::copyPointCloud(*src, *xyz);
-    // PCL 1.9.1 的 HarrisKeypoint3D::compute 内部经 search_ 做邻域查询；
-    // 未设置 search method 时 search_ 为空指针，触发 0xc0000409（栈保护中止）。
-    // 与同文件 keypointISS3D 一致，显式提供 KdTree。
-    // Keypoint<PointInT, PointOutT>::KdTree = Search<PointInT>（PCL 1.9 头文件），
-    // 输入是 PointXYZ，故 KdTree<PointXYZ> 与 search_ 类型一致。
+    // 显式提供 KdTree（与同文件 keypointISS3D 一致）。
+    // 1.9.1 时代未设 search method 时曾实测 0xc0000409（栈保护中止）；
+    // 两版 Keypoint 都没有 search_ 成员，只有 tree_/search_method_/search_method_surface_，
+    // 且 Keypoint::initCompute 在 !tree_ 时会自动 new KdTree——所以当年那次中止的具体
+    // 归因（search_ 空指针）不成立，但显式设置是无害且推荐的写法，继续保留。
+    // Keypoint<PointInT, PointOutT>::KdTree = search::Search<PointInT>，输入是 PointXYZ，
+    // 故 KdTree<PointXYZ> 类型匹配。
     typename pcl::search::KdTree<pcl::PointXYZ>::Ptr harrisTree(
         new pcl::search::KdTree<pcl::PointXYZ>);
     pcl::HarrisKeypoint3D<pcl::PointXYZ, pcl::PointXYZI> harris;
@@ -1208,7 +1214,8 @@ bool CloudProcessorImpl<PointT>::fitSphere(const CloudConstPtr& src, FitMethod m
     pcl::SACSegmentation<PointT> seg;
     seg.setInputCloud(clean);
     seg.setModelType(pcl::SACMODEL_SPHERE);
-    // PCL 1.9：球模型仅支持 RANSAC/LMEDS；MSAC 回退 RANSAC
+    // 本层策略：球固定 RANSAC（MSAC 亦回落 RANSAC）。两版模型层都实现了
+    // getDistancesToModel，MSAC/LMEDS 并非不可用，只是本层不做切换。
     seg.setMethodType(method == FitMethod::MSAC ? (int)pcl::SAC_RANSAC : toSacMethod(method));
     seg.setDistanceThreshold(distance_threshold);
     seg.setOptimizeCoefficients(true);
@@ -1234,7 +1241,7 @@ bool CloudProcessorImpl<PointT>::fitCylinder(const CloudConstPtr& src, FitMethod
 {
     if (!src || src->empty())
         return false;
-    // PCL 1.9 的 SampleConsensusModelCylinder 强制要求法线（computeModelCoefficients 里
+    // SampleConsensusModelCylinder 强制要求法线（1.15.1 同：computeModelCoefficients 里
     // `if (!normals_) return false`），必须走 SACSegmentationFromNormals，否则永远 0 局内点。
     CloudPtr clean;
     std::vector<int> global;
@@ -1247,7 +1254,7 @@ bool CloudProcessorImpl<PointT>::fitCylinder(const CloudConstPtr& src, FitMethod
     seg.setInputCloud(clean);
     seg.setInputNormals(normals);
     seg.setModelType(pcl::SACMODEL_CYLINDER);
-    // PCL 1.9：圆柱模型仅支持 RANSAC
+    // 本层策略：圆柱固定 RANSAC（模型层同样支持 MSAC/LMEDS，本层不切换）
     seg.setMethodType(pcl::SAC_RANSAC);
     (void)method;
     seg.setNormalDistanceWeight(0.1);
@@ -1425,9 +1432,11 @@ bool CloudProcessorImpl<PointT>::measureCylinderForm(const CloudConstPtr& src, F
     return true;
 }
 
-// 圆锥拟合：直接构造 SampleConsensusModelCone + RANSAC
-//（绕开 PCL 1.9 缺陷：SACSegmentationFromNormals 的 CONE 分支用自身默认值 0/0
-//  覆盖模型开角约束，isModelValid 退化为 opening==0，任何真实圆锥都 0 局内点）
+// 圆锥拟合：直接构造 SampleConsensusModelCone + RANSAC。
+// 绕开 SACSegmentationFromNormals 的 CONE 分支：1.9.1 该分支用自身默认值
+// min/max_angle_ = 0/0 覆盖模型开角约束，isModelValid 退化为 opening==0，真实圆锥
+// 恒 0 局内点；1.15.1 已把默认值改为 (0, π/2)（sac_segmentation.h:403-404），缺陷已修。
+// 本层仍走直调：不设开角约束（模型默认 ±max = 无限制），语义与 1.15 标准路径不同。
 template <typename PointT>
 bool CloudProcessorImpl<PointT>::fitCone(const CloudConstPtr& src, FitMethod method,
                                      double distance_threshold, std::vector<float>& out_apex,
@@ -1454,7 +1463,7 @@ bool CloudProcessorImpl<PointT>::fitCone(const CloudConstPtr& src, FitMethod met
     pcl::SampleConsensusModelCone<PointT, pcl::Normal>::Ptr model(
         new pcl::SampleConsensusModelCone<PointT, pcl::Normal>(clean, full, /*random=*/true));
     model->setInputNormals(normals);
-    (void)method;   // PCL 1.9 圆锥模型仅 RANSAC
+    (void)method;   // 本层策略：圆锥固定 RANSAC（模型层支持 MSAC/LMEDS，本层不切换）
     pcl::RandomSampleConsensus<PointT> ransac(model, distance_threshold);
     ransac.setMaxIterations(10000);
     if (!ransac.computeModel())
@@ -1486,8 +1495,10 @@ bool CloudProcessorImpl<PointT>::fitCone(const CloudConstPtr& src, FitMethod met
 }
 
 // =====================================================================
-// 圆环面拟合（1.4.0 追加；PCL 1.9 无 SACMODEL_TORUS——model_types.h 实证，
-// 全自研：分布初值多候选 → LM 数值雅可比精化；fit=RANSAC/MSAC 加随机
+// 圆环面拟合（1.4.0 追加；全自研：分布初值多候选 → LM 数值雅可比精化；fit=RANSAC/MSAC 加随机
+// 采样稳健层）。PCL 侧现状：1.9.1 只有 SACMODEL_TORUS 枚举、没有模型类；1.15.1 补了
+// sac_model_torus 但 SACSegmentation 的 switch 未接 SACMODEL_TORUS（仍落 default），
+// 且其残差依赖法线。故本层继续走自研（不依赖法线——残差纯几何，KNN 法线的曲面误差反而有害）。
 // 采样稳健层。不依赖法线——残差纯几何，KNN 法线的曲面误差反而有害）。
 // =====================================================================
 
@@ -2110,7 +2121,7 @@ int CloudProcessorImpl<PointT>::segmentDBSCAN(const CloudConstPtr& src, double e
             is_core[(size_t)i] = 1;
     }
 
-    // 2) 核心点之间按邻域连通性并查集合并（PCL 1.9 无 DBSCAN，这里手工实现）
+    // 2) 核心点之间按邻域连通性并查集合并（1.15.1 仍无 DBSCAN 算子，这里手工实现）
     UnionFind uf((size_t)n);
     for (int i = 0; i < n; ++i) {
         if (!is_core[(size_t)i])
@@ -2180,7 +2191,8 @@ CloudProcessorImpl<PointT>::segmentRegionGrowing(const CloudConstPtr& src,
     typename pcl::search::KdTree<PointT>::Ptr tree(new pcl::search::KdTree<PointT>);
     rg.setSearchMethod(tree);
     rg.setInputCloud(src);
-    // PCL 1.9 的 setInputNormals 只收非 const 指针，这里拷贝一份（法线数据量小）
+    // RegionGrowing::setInputNormals 收 const NormalPtr&（1.9.1 与 1.15.1 一致）；
+    // 此处仍传独立副本，避免与上游共享同一份法线缓冲被后续算法就地改写。
     typename pcl::PointCloud<pcl::Normal>::Ptr normals_copy(
         new pcl::PointCloud<pcl::Normal>(*normals));
     rg.setInputNormals(normals_copy);
@@ -2411,7 +2423,7 @@ bool CloudProcessorImpl<PointT>::registICP_PointToPlane(const CloudConstPtr& sou
     pcl::PointCloud<pcl::PointNormal> aligned;
     icp.align(aligned);
 
-    // PCL 1.9 的 PointToPlaneLLS 在退化几何（如纯平面）上法方程奇异，
+    // PointToPlaneLLS（1.9.1 / 1.15.1 同）在退化几何（如纯平面）上法方程奇异，
     // hasConverged() 仍为 true 但变换矩阵为 NaN。此时回退到点到点 ICP。
     Eigen::Matrix4f T;
     bool valid_transform = icp.hasConverged() && matToArray(icp.getFinalTransformation(), out_transform);
@@ -2492,7 +2504,7 @@ bool CloudProcessorImpl<PointT>::registGICP(const CloudConstPtr& source, const C
     if (!source || !target || source->empty() || target->empty())
         return false;
     // GICP 内部按协方差做各向异性加权，对平面/圆柱件比点到点 ICP 更稳。
-    // PCL 1.9 的 GICP 只预编译了 PointXYZRGBA，其他点型走头文件实现（本库白名单均可编译）。
+    // GICP 只预编译了 PointXYZRGBA（1.15.1 实测导出表同），其他点型走头文件实现（本库白名单均可编译）。
     pcl::GeneralizedIterativeClosestPoint<PointT, PointT> gicp;
     gicp.setInputSource(source);
     gicp.setInputTarget(target);
@@ -2830,7 +2842,7 @@ void CloudProcessorImpl<PointT>::treeOctreeBoxSearch(const CloudConstPtr& src, c
     pcl::octree::OctreePointCloudSearch<PointT> oct((float)res);
     oct.setInputCloud(src);
     oct.addPointsFromInputCloud();
-    // PCL 1.9 boxSearch 入参是 Eigen::Vector3f（轴对齐盒角点，非点型）
+    // boxSearch 入参是 Eigen::Vector3f（轴对齐盒角点，非点型；1.15.1 同）
     const Eigen::Vector3f minPt(box_min[0], box_min[1], box_min[2]);
     const Eigen::Vector3f maxPt(box_max[0], box_max[1], box_max[2]);
     std::vector<int> bidx;
@@ -2875,7 +2887,7 @@ CloudProcessorImpl<PointT>::surfaceSmoothMLS(const CloudConstPtr& src, double ra
 {
     if (!src || src->empty() || radius <= 0)
         return nullptr;
-    // 输出统一用 PointNormal：MLS 计算的法线会写入该点型字段（PCL 1.9 无 getNormals）
+    // 输出统一用 PointNormal：MLS 计算的法线会写入该点型字段（1.15.1 仍无 getNormals）
     pcl::MovingLeastSquares<PointT, pcl::PointNormal> mls;
     mls.setInputCloud(src);
     typename pcl::search::KdTree<PointT>::Ptr tree(new pcl::search::KdTree<PointT>);
@@ -2888,9 +2900,13 @@ CloudProcessorImpl<PointT>::surfaceSmoothMLS(const CloudConstPtr& src, double ra
         mls.setDilationVoxelSize((float)voxel_size);
         mls.setDilationIterations(1);
     }
-    // 注意：PCL 1.9 的上采样路径（performUpsampling）会无条件写入内部 normals_，
-    // setComputeNormals(false) 时该指针为空 → 空指针崩溃。必须始终开启法线计算，
-    // 只是调用方未索取时丢弃结果。
+    // 必须始终开启法线计算，理由有两层：
+    //   1) 1.9.1 的上采样路径会无条件解引用内部 normals_，而该指针只在
+    //      compute_normals_ 为真时才分配 → setComputeNormals(false) 时空指针崩溃；
+    //      1.15.1 的 process() 已无条件 reset 该指针（impl/mls.hpp:68），此坑已修；
+    //   2) 输出点型是 PointNormal，法线只有 compute_normals_ 为真时才会写入输出字段
+    //      （impl/mls.hpp:151-162），下游要用法线，故 1.15.1 下同样必须为 true。
+    // 调用方未索取法线时丢弃结果即可。
     mls.setComputeNormals(true);
     pcl::PointCloud<pcl::PointNormal> mls_out;
     mls.process(mls_out);
@@ -2909,7 +2925,7 @@ CloudProcessorImpl<PointT>::surfaceSmoothMLS(const CloudConstPtr& src, double ra
         *out_normals = normals;
     }
 
-    // MLS 输出点型固定为 PointNormal（PCL 1.9 无 getNormals 接口），
+    // MLS 输出点型固定为 PointNormal（1.15.1 仍无 getNormals 接口），
     // 转回 PointT 时无法恢复 rgb/intensity（MLS 内部不搬运这些字段）——
     // 对带属性点云意味着属性丢失，已在文档中说明。
     CloudPtr out(new pcl::PointCloud<PointT>);
@@ -3123,35 +3139,21 @@ Mesh3d CloudProcessorImpl<PointT>::surfaceGridProjection(const CloudConstPtr& sr
     gp.setInputCloud(cloud_n);
     gp.setResolution(resolution);
     gp.setPaddingSize(std::max(0, padding_size));
-    // PCL 1.9 的 GridProjection::reconstruct(PolygonMesh&) 有缺陷（常返回空网格），
-    // 但 reconstruct(points, polygons) 重载正常，故走后者再自行组装。
+    // 走 reconstruct(points, polygons) 重载再自行组装（避免经 PCLPointCloud2 往返）。
+    // 缩放还原由 PCL 在重载内部完成：1.15.1 的 performReconstruction(points, polygons)
+    // 输出 `points[i].x = cloud_scale_factor_ * surface_[i].x()`，与 getBoundingBox 里
+    // scaleInputDataPoint 的除以同一因子精确对消（纯尺度、无平移偏差）。
+    // 1.9.1 的 PolygonMesh 与 points 两个重载都未乘回该因子，旧版本曾在调用侧手工补乘；
+    // 1.15.1 两个重载都乘回，若再补乘一次即为双重缩放，故该补偿已删除。
+    // 注意：PCL 不在 reconstructPolygons 里重置 cloud_scale_factor_，同一个 gp 对象
+    // 先算大云（scale>1）再算小云会沿用旧因子——这里每次调用都新建 gp，天然规避。
     pcl::PointCloud<pcl::PointNormal> gp_points;
     std::vector<pcl::Vertices> gp_polygons;
     gp.reconstruct(gp_points, gp_polygons);
 
-    // PCL 缺陷补偿：GridProjection::getBoundingBox 在点云最大边长 > 1 时会把输入
-    // 除以该边长（scaleInputDataPoint），但输出顶点**没有乘回来**，导致结果被整体
-    // 缩小。这里复算同一缩放因子并还原。
-    double scale = 1.0;
-    {
-        pcl::PointNormal mn, mx;
-        pcl::getMinMax3D(*cloud_n, mn, mx);
-        const double sx = (double)mx.x - mn.x;
-        const double sy = (double)mx.y - mn.y;
-        const double sz = (double)mx.z - mn.z;
-        const double max_extent = std::max({ sx, sy, sz });
-        if (max_extent > 1.0)
-            scale = max_extent;
-        // 注意：PCL 归一化时以缩放前的 min/max 为基准，缩放后点的绝对位置也变了，
-        // GridProjection 不保存该平移信息，故只能还原"尺度"，绝对位置会带缩放偏差。
-        // 对常见用法（相对形状/体积）足够；需要绝对坐标时请先把点云缩放到单位盒内。
-    }
-
     result.vertices.reserve(gp_points.size());
     for (const pcl::PointNormal& p : gp_points.points)
-        result.vertices.push_back(Point3d{ (double)p.x * scale,
-                                           (double)p.y * scale,
-                                           (double)p.z * scale });
+        result.vertices.push_back(Point3d{ (double)p.x, (double)p.y, (double)p.z });
     const int nv = (int)result.vertices.size();
     for (const pcl::Vertices& poly : gp_polygons) {
         if (poly.vertices.size() < 3)
@@ -3183,7 +3185,7 @@ Mesh3d CloudProcessorImpl<PointT>::surfaceOrganizedFastMesh(const CloudConstPtr&
     if (!src || src->empty() || src->height <= 1 || triangle_pixel_size < 1)
         return result;
 
-    // PCL 1.9 只为 PointXYZ / PointXYZRGB / PointXYZRGBA 预编译了 OrganizedFastMesh；
+    // OrganizedFastMesh 只为 PointXYZ / PointXYZRGB / PointXYZRGBA 预编译（1.15.1 导出表实测同）；
     // PointXYZI 无实例，先转成 PointXYZ 再三角化（顶点坐标不变，只是丢失强度）。
     pcl::PointCloud<pcl::PointXYZ>::Ptr xyz(new pcl::PointCloud<pcl::PointXYZ>);
     pcl::copyPointCloud(*src, *xyz);

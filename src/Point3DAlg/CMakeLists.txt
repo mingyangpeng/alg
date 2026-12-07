@@ -75,7 +75,7 @@ add_executable(Point3DAlg_RegistTool tools/Point3DAlg_RegistTool.cpp)
 target_link_libraries(Point3DAlg_RegistTool PRIVATE ${PROJECT_NAME})
 target_include_directories(Point3DAlg_RegistTool PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/tools
-    ${CMAKE_SOURCE_DIR}/Shapely3DCore       # BoostCompat.h（Boost 1.68 垫片）
+    ${CMAKE_SOURCE_DIR}/Shapely3DCore       # BoostCompat.h（Boost iostreams 垫片）
 )
 if(MSVC)
     # PCL visualization 模板展开段数大，必须 /bigobj

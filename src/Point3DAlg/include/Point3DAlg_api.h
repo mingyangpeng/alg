@@ -38,7 +38,8 @@ extern "C" {
  *   1.4.0  拟合族补全（无新导出，既有签名扩展取值域）：
  *          FitModel method 6 = torus 圆环面拟合（out_coeffs 8 值
  *          [cx,cy,cz, dx,dy,dz, R, r]，底层 CloudProcessor::fitTorus——
- *          PCL 1.9 无 SACMODEL_TORUS，全自研：分布初值多候选 → LM
+ *          PCL 1.9.1 只有 SACMODEL_TORUS 枚举、无模型类；1.15.1 补了模型类但
+ *          SACSegmentation 未接该分支且残差依赖法线——本项目仍走自研：分布初值多候选 → LM
  *          数值雅可比精化，残差为点到环面面的精确距离；fit 0=RANSAC/
  *          1=MSAC 走随机采样+内点评分稳健层，fit 2=LMS 走确定性多候选
  *          LM 中值择优，三种 fit 均支持；剔除非有限点后 <8 点 → -2）
@@ -52,8 +53,9 @@ extern "C" {
  *   1.6.0  聚类/分割扩展（无新导出，既有签名扩展取值域）：
  *          SegmentCloud method 5 = conditionalEuclidean 条件欧氏聚类
  *          （params [tolerance,min,max,height_diff]；高度差约束连通，
- *          底层 CloudProcessor::segmentConditionalEuclidean——PCL 1.9
- *          条件函数是函数指针无法捕获参数，KdTree+并查集手工实现）；
+ *          底层 CloudProcessor::segmentConditionalEuclidean——本层 SoA 容器
+ *          无法传法线/颜色且需确定性洪泛（PCL 1.9.1 起就有可捕获参数的
+ *          function 重载），KdTree+并查集手工实现）；
  *          method 6 = groundPlane 地面分割（params [window,slope,
  *          initial,max,cell]，底层 PCL ProgressiveMorphologicalFilter，
  *          本层组合管线直调）；method 7 = minCut 图割前景分割（params
@@ -79,8 +81,8 @@ extern "C" {
  *          组合管线直调（本层实现，不经 CloudProcessor fit*），三种 fit
  *          均支持；method 9 = stick 线段（out_coeffs 6 值 [px,py,pz,
  *          dx,dy,dz]，SACMODEL_STICK 有限长线段，布局同 line3D）——仅
- *          RANSAC（fit 1/2 回退，PCL 1.9.1 stick 距离口径缺陷，见 9.7
- *          支持度表），RANSAC 直调 + 内点 PCA 精化 + 本层点到线重选内点。
+ *          RANSAC（fit 1/2 回退，PCL stick 距离口径缺陷 1.9.1/1.15.1 同，
+ *          见 9.7 支持度表），RANSAC 直调 + 内点 PCA 精化 + 本层点到线重选内点。
  *   1.8.0  八叉树/体素空间检索组（§9.9 扩展，3 新导出——复用既有
  *          索引/距离输出通道与 FreeSearchResult）：OctreeVoxelSearch
  *          体素检索（查询点所在体素内全部点，底层
@@ -90,7 +92,7 @@ extern "C" {
  *          底层 treeOctreeChangeDetection）。八叉树 KNN/半径与 KdTree
  *          版结果全同，不重复封装。
  *          FitModel method 10 = ellipsoid 椭球拟合（来源 批次 D 5.4：椭球
- *          拟合（自研）——PCL 1.9 无椭球模型：out_coeffs 12 值 [cx,cy,cz,
+ *          拟合（自研）——PCL 无椭球模型（1.15.1 仅有 SACMODEL_ELLIPSE3D 椭圆，非椭球）：out_coeffs 12 值 [cx,cy,cz,
  *          a,b,c, rx,ry,rz, 保留×3]，半轴与主轴方向一一对应、不保证排序
  *          （特征分解自然顺序，本实现降序 a>=b>=c），rx,ry,rz = 把 +Z 轴
  *          转到第一半轴方向的 Rodrigues 旋转向量（右手系；仅 RANSAC，fit
@@ -646,7 +648,7 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
 
 // @comui-node-begin
 // {
-//   "node": {"id":"alg.point3d.fit_model","name":"通用几何拟合","group":"3D 点云","category":"处理","description":"通用几何拟合（RANSAC/MSAC/LMS）：method 0=平面[a,b,c,d] 1=球[cx,cy,cz,r] 2=圆柱[轴点+单位轴向+半径] 3=3D圆[圆心+圆平面法向+半径] 4=圆锥[顶点+单位轴向+半开角弧度] 5=空间直线[线上一点+单位方向] 6=圆环面[中心+单位轴+主半径R+管半径r] 7=平行平面·轴约束+Z[a,b,c,d]（1.7.0——竖直墙面，eps 5°） 8=垂直平面·轴约束+Z[a,b,c,d]（1.7.0——水平台面/端面） 9=线段[线上一点+单位方向]（1.7.0，SACMODEL_STICK）；系数布局与内点数并入节点消息（圆柱/圆锥仅 RANSAC——PCL 1.9 限制，fit 参数被忽略；球 MSAC 自动回退 RANSAC；平面/空间直线/圆环面三种 fit 均支持——圆环面为自研实现，LMS=确定性多候选 LM，高外点比例建议 RANSAC/MSAC）"},
+//   "node": {"id":"alg.point3d.fit_model","name":"通用几何拟合","group":"3D 点云","category":"处理","description":"通用几何拟合（RANSAC/MSAC/LMS）：method 0=平面[a,b,c,d] 1=球[cx,cy,cz,r] 2=圆柱[轴点+单位轴向+半径] 3=3D圆[圆心+圆平面法向+半径] 4=圆锥[顶点+单位轴向+半开角弧度] 5=空间直线[线上一点+单位方向] 6=圆环面[中心+单位轴+主半径R+管半径r] 7=平行平面·轴约束+Z[a,b,c,d]（1.7.0——竖直墙面，eps 5°） 8=垂直平面·轴约束+Z[a,b,c,d]（1.7.0——水平台面/端面） 9=线段[线上一点+单位方向]（1.7.0，SACMODEL_STICK）；系数布局与内点数并入节点消息（圆柱/圆锥仅 RANSAC——PCL 限制，fit 参数被忽略；球 MSAC 自动回退 RANSAC；平面/空间直线/圆环面三种 fit 均支持——圆环面为自研实现，LMS=确定性多候选 LM，高外点比例建议 RANSAC/MSAC）"},
 //   "method": "Point3DAlg_FitModel",
 //   "inputs": [
 //     {"name":"输入","type":"cloud"}
@@ -690,7 +692,7 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
  *   6  torus    8  [cx,cy,cz, dx,dy,dz, R, r]  环面中心 + 单位轴方向
  *              （符号不定：â 与 −â 同一环面）+ 主半径 R（管心圆）+
  *              管半径 r（1.4.0 新增，底层 CloudProcessor::fitTorus 全自研——
- *              PCL 1.9 无 SACMODEL_TORUS；残差为点到环面面的精确距离，
+ *              （PCL 1.9.1 无 SACMODEL_TORUS，1.15.1 新增但本层沿用自研）；残差为点到环面面的精确距离，
  *              不需要法线；三种 fit 均支持）
  *   7  parallelPlane 4  [a,b,c,d]  平面 ax+by+cz+d=0（1.7.0 新增；
  *              PCL SACMODEL_PARALLEL_PLANE——轴固定 +Z（1.7.0 简化契约，
@@ -703,7 +705,7 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
  *              PCL SACMODEL_STICK 有限长线段；布局同 line3D——PCL 系数
  *              第 7 值 line_width 本接口不输出；内点 <3 → -2 退化）
  *   10 ellipsoid 12 [cx,cy,cz, a,b,c, rx,ry,rz, 保留×3]（1.8.0 新增，全
- *              自研——PCL 1.9 无椭球模型）：[0..2]=椭球中心；[3..5]=三条
+ *              自研——PCL 无椭球模型——1.15.1 的 SACMODEL_ELLIPSE3D 是椭圆面非椭球）：[0..2]=椭球中心；[3..5]=三条
  *              半轴 a/b/c——不保证排序（特征分解自然顺序，本实现为降序
  *              a>=b>=c），与 [6..8] 的主轴方向一一对应；[6..8]=rx,ry,rz
  *              Rodrigues 旋转向量（右手系，把 +Z 轴转到第一半轴 a 的
@@ -714,11 +716,13 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
  *              内点距离阈值，允许 0（取 3 × scale 自适应）。迭代上限取
  *              MathOptim §5.2 契约默认值。算法在 Core 的
  *              CloudFit::fitPlaneRobust，本层只做参数映射与封包。
- * 模型支持度（PCL 1.9 限制，底层自动回退，不报错）：
+ * 模型支持度（本层策略，底层自动回退，不报错）：
  *   plane/line3D/torus 三种 fit 均支持（torus 的 fit 0/1 = 采样稳健层：
  *   RANSAC 内点计数最大 / MSAC 截断平方残差最小，fit 2 = 确定性多候选 LM
  *   残差中值择优——高外点比例建议 0/1）；sphere 支持 RANSAC/LMEDS
- *   （MSAC 回退 RANSAC）；cylinder/cone 仅 RANSAC（fit 参数被忽略）；
+ *   （MSAC 回退 RANSAC）；cylinder/cone 固定 RANSAC（fit 参数被忽略；
+ *   PCL 两版模型层都实现了 getDistancesToModel、MSAC/LMEDS 理论可跑，
+ *   本层为避免法线角度项与评分口径差异主动不切换）；
  *   circle3D 的 fit/threshold 复用其内部平面拟合口径。
  *   1.7.0 新增支持度表（method 7/8/9，本层手写确定性搜索——1.7.0 缺陷修复
  *   后原 PCL SAC 直调路径整体弃用，实现见 Point3DAlg_CloudOps.cpp
@@ -732,7 +736,8 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
  *     内点 PCA 精化（质心 + 协方差最小特征向量）；精化后法向越出 5° 容差
  *     （极端倾斜内点集）→ -2。
  *     stick（9）：仅 RANSAC（fit 1/2 回退，参数被忽略）——弃用 PCL 直调的
- *     原因（头文件实测）：PCL 1.9.1 SampleConsensusModelStick 系数口径缺陷
+ *     原因（头文件实测）：PCL 1.9.1 与 1.15.1 同为 SampleConsensusModelStick
+ *     系数口径缺陷
  *     （getDistancesToModel 把 [3..5] 当"自原点方向"、countWithinDistance/
  *     selectWithinDistance 按"两点差向"解析，MSAC/LMEDS 评分基于前者不可
  *     信），且 isSampleGood 要求两采样点三坐标全不等——纯线段点云没有任何
@@ -742,7 +747,7 @@ POINT3DALG_EXPORT int Point3DAlg_TransformCloud(const Point3DAlg_PointCloud* in,
  *     主特征向量）→ 按精化线以点到线正交距离重选内点；距离口径为点到
  *     直线距离（端点截断不参与）；内点 <3 或方向退化 → -2。
  *   1.8.0 新增支持度表（method 10，全自研，实现见 Point3DAlg_CloudOps.cpp
- *   FitEllipsoidRansac——PCL 1.9 无椭球模型）：
+ *   FitEllipsoidRansac——PCL 无椭球模型，1.15.1 亦无）：
  *     ellipsoid（10）：仅 RANSAC（fit 1/2 回退 RANSAC，参数被忽略）。
  *     两阶段自研：固定种子随机采样 9 点最小样本 min(2000, C(n,9)) 组 →
  *     每组解一般二次方程 10 系数齐次线性系统（Eigen JacobiSVD 零空间；
@@ -1214,8 +1219,8 @@ POINT3DALG_EXPORT int Point3DAlg_MeasureCircleRoundness(const Point3DAlg_PointCl
                                                         int* out_value_count);
 
 /* 圆柱度（GD&T 简化口径）：fitCylinder 局内点到轴距离与半径之差峰峰值。
- * 底层 CloudProcessor::measureCylinderForm。注意：PCL 1.9 圆柱模型仅
- * 支持 RANSAC，fit 参数被忽略（与 FitModel method 2 同限制）。
+ * 底层 CloudProcessor::measureCylinderForm。注意：圆柱模型仅
+ * 在本层固定走 RANSAC，fit 参数被忽略（与 FitModel method 2 同限制）。
  * out_values 布局（8 值）：[0]=form 峰峰值（与坐标同单位）
  *   [1..3]=px,py,pz 轴上一点  [4..6]=dx,dy,dz 单位轴向  [7]=r 半径
  *   （拟合参数同 FitModel method 2 cylinder 布局，PCL 顺序）。

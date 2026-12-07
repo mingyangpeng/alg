@@ -1,3 +1,8 @@
+// [停用副本] 本目录不参与构建（src/CMakeLists.txt 已移除 add_subdirectory）。
+// 仅作历史参考保留；1.15.1 下 GridProjection 的缩放补偿与本文件不同步，
+// 若重新启用构建会导致双重缩放 —— 请勿 add_subdirectory 本目录。
+#error "ShapelyAlg/CloudProcessor.cpp 是停用的历史副本（1.9 时代的 GridProjection 缩放补偿在 1.15.1 下会双重缩放）。请使用 src/Shapely3DCore/。"
+
 // CloudProcessor.cpp —— PCL 点云算子实现。
 // 显式实例化白名单：pcl::PointXYZ / PointXYZI / PointXYZRGB（文末）。
 // 注意（PCL 1.9 + MSVC 踩坑记录）：

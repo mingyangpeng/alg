@@ -5,7 +5,7 @@ project(Shapely3DCore LANGUAGES CXX)
 # G4：PCL 必选，无 PCL_FOUND 降级路径（docs/架构设计.md §5.4）。
 # R3：零 GEOS、零 Shapely2DCore；R2：DLL 间与第三方链接一律 PRIVATE。
 if(NOT PCL_FOUND)
-    message(FATAL_ERROR "Shapely3DCore requires PCL 1.9.1; no PCL_FOUND fallback is allowed")
+    message(FATAL_ERROR "Shapely3DCore requires PCL 1.15.1; no PCL_FOUND fallback is allowed")
 endif()
 
 file(GLOB_RECURSE SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")

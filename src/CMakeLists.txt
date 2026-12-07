@@ -183,11 +183,79 @@ function(setup_deployment target_name)
 endfunction()
 
 # -----------------------------------------------------------------------------
+# 按构建配置生成"拷贝运行时 DLL"脚本。
+# VS 多配置生成器下，`copy_if_different ${RelList} $<$<CONFIG:Debug>:${DbgList}>`
+# 这类写法会在 .vcxproj 里生成 `$<0:a.dll b.dll>` 的坏参数（CMake 3.16 实测），
+# 因此改为配置期 file(GENERATE) 写出两个显式清单脚本，POST_BUILD 用
+# `cmake -P copy_runtime_$<CONFIG>.cmake` 执行。目标目录在配置期已确定
+# （Release → output/，Debug → output/Debug/），脚本内无需再做配置判断。
+# -----------------------------------------------------------------------------
+function(alg_generate_deploy_script cfg dst out_dir files)
+    set(body "# 由 CMake 生成，勿手改：${cfg} 配置的第三方运行时拷贝脚本\n")
+    string(APPEND body "file(MAKE_DIRECTORY \"${dst}\")\n")
+    foreach(f IN LISTS files)
+        string(APPEND body "file(COPY \"${f}\" DESTINATION \"${dst}\")\n")
+    endforeach()
+    file(MAKE_DIRECTORY "${out_dir}")
+    file(GENERATE OUTPUT "${out_dir}/copy_runtime_${cfg}.cmake" CONTENT "${body}")
+endfunction()
+
+# -----------------------------------------------------------------------------
+# 在 VS 安装目录里定位可再分发的运行时 DLL（OpenMP / 并发运行时）。
+# vcomp140.dll（PCL 的 /openmp）与 libomp140.x86_64.dll（CloudProcessorMesh.cpp
+# 的 /openmp:llvm）对本库是**硬导入**，必须随包；opencv_world 还硬导入 CONCRT140。
+# 推导：CMAKE_CXX_COMPILER = <VC>/Tools/MSVC/<ver>/bin/Hostx64/x64/cl.exe，上溯到 <VC>。
+# -----------------------------------------------------------------------------
+function(alg_find_vc_runtime out_var cfg dll_name)
+    set(candidates)
+    if(DEFINED ENV{VCToolsRedistDir} AND NOT "$ENV{VCToolsRedistDir}" STREQUAL "")
+        string(REPLACE "\\" "/" redist_root "$ENV{VCToolsRedistDir}")
+        list(APPEND candidates "${redist_root}/x64/Microsoft.VC*.*/${dll_name}")
+        list(APPEND candidates "${redist_root}/debug_nonredist/x64/Microsoft.VC*.*/${dll_name}")
+    endif()
+    if(MSVC AND CMAKE_CXX_COMPILER)
+        get_filename_component(_bin  "${CMAKE_CXX_COMPILER}" DIRECTORY)   # .../bin/Hostx64/x64
+        get_filename_component(_bin2 "${_bin}" DIRECTORY)                 # .../bin/Hostx64
+        get_filename_component(_bin3 "${_bin2}" DIRECTORY)                # .../bin
+        get_filename_component(_tver "${_bin3}" DIRECTORY)                # .../MSVC/<ver>
+        get_filename_component(_msvc "${_tver}" DIRECTORY)                # .../Tools/MSVC
+        get_filename_component(_tools "${_msvc}" DIRECTORY)               # .../VC/Tools
+        get_filename_component(_vc   "${_tools}" DIRECTORY)               # .../VC
+        list(APPEND candidates "${_vc}/Redist/MSVC/*/x64/Microsoft.VC*.*/${dll_name}")
+        list(APPEND candidates "${_vc}/Redist/MSVC/*/debug_nonredist/x64/Microsoft.VC*.*/${dll_name}")
+    endif()
+    # 最后兜底：系统目录（目标机装了 Redist 时同样可用）
+    list(APPEND candidates "C:/Windows/System32/${dll_name}")
+
+    set(found "")
+    foreach(cand IN LISTS candidates)
+        file(GLOB hits "${cand}")
+        if(hits)
+            # 同一条通配可能命中多个工具集版本（如 14.16.27012 与 14.44.35112），
+            # 取版本号最大的，保证与本工程实际使用的 MSVC 工具集一致。
+            list(SORT hits COMPARE NATURAL ORDER DESCENDING)
+            list(GET hits 0 found)
+            break()
+        endif()
+    endforeach()
+    if(NOT found)
+        message(WARNING "找不到运行时 ${dll_name}（${cfg}）；对应档位在目标机需自行安装 VC++ Redistributable")
+    endif()
+    set(${out_var} "${found}" PARENT_SCOPE)
+endfunction()
+
+# -----------------------------------------------------------------------------
 # 收集第三方运行时 DLL 到 output/。
 # 不创建任何 add_custom_target —— 那样会在 VS 解决方案资源管理器里多出
 # copy_*/deploy_* 等非算法项目（用户要求解决方案只显示算法模块）。
 # 改为把拷贝动作挂到载体 DLL 的 POST_BUILD：构建载体时自动拷贝，
 # 既保证 output/ 运行时齐全，又不引入额外解决方案项目。
+#
+# 配置隔离（PCL 1.15.1 命名口径：Release = pcl_common.dll，Debug = pcl_commond.dll；
+# VTK = vtkX-9.4.dll / vtkX-9.4-gd.dll；OpenCV = opencv_world440.dll / ...440d.dll）：
+#   Release → output/        只拷 Release 版
+#   Debug   → output/Debug/  只拷 Debug 版
+# 混装不仅是体积翻倍，还是隐性断链：Debug pcl 导入的是 -gd VTK，Release 目录里没有。
 # [in] target_name  载体目标（业务层最顶层 BusinessAlg，构建它即触发拷贝）
 # -----------------------------------------------------------------------------
 function(collect_third_party_runtime_dlls target_name)
@@ -198,37 +266,68 @@ function(collect_third_party_runtime_dlls target_name)
         return()
     endif()
 
-    set(DEPLOY_DIR ${ALG_OUTPUT_DIR})
+    set(DEPLOY_OUT_DIR ${ALG_OUTPUT_DIR})
+    set(DEPLOY_DBG_DIR ${ALG_OUTPUT_DIR}/Debug)
 
-    # OpenCV DLLs
-    file(GLOB OPENCV_DLLS ${THIRD_PARTY_DIR}/opencv-4.4.0/x64/vc16/bin/*.dll
-                        ${THIRD_PARTY_DIR}/opencv-4.4.0/bin/*.dll
-                        ${THIRD_PARTY_DIR}/opencv-4.4.0/*.dll)
-    # PCL DLLs（1.15.1 AllInOne 自带全部运行时；OpenNI2 已不再随包发布，本项目不使用）
-    file(GLOB PCL_DLLS ${THIRD_PARTY_DIR}/PCL-1.15.1/bin/*.dll
+    # ---- 收集原始集合（先 glob 全部，再按配置二分）----
+    file(GLOB OPENCV_ALL ${THIRD_PARTY_DIR}/opencv-4.4.0/x64/vc16/bin/*.dll
+                         ${THIRD_PARTY_DIR}/opencv-4.4.0/bin/*.dll
+                         ${THIRD_PARTY_DIR}/opencv-4.4.0/*.dll)
+    file(GLOB PCL_ALL ${THIRD_PARTY_DIR}/PCL-1.15.1/bin/*.dll
                       ${THIRD_PARTY_DIR}/PCL-1.15.1/*.dll)
-    # Boost DLLs (PCL 依赖)
-    file(GLOB BOOST_DLLS ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Boost/bin/*.dll
-                          ${THIRD_PARTY_DIR}/boost_*/lib64-msvc-*/*.dll
-                          ${THIRD_PARTY_DIR}/boost_*/stage/lib/*.dll)
-    # GEOS DLLs
-    file(GLOB GEOS_DLLS ${THIRD_PARTY_DIR}/geos-*/bin/*.dll)
-    # VTK 9.4 DLLs（PCL 1.15.1 的 pcl_io/pcl_visualization 动态依赖 VTK；
-    # 1.9.1 的 VTK 8.1 静态链接进 pcl_visualization，无需单独拷贝）。
-    # 只拷 Release 版，排除 -gd.dll 调试版。
-    file(GLOB VTK_ALL_DLLS ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/VTK/bin/*.dll)
-    set(VTK_DLLS ${VTK_ALL_DLLS})
-    list(FILTER VTK_DLLS EXCLUDE REGEX "-gd\\.dll$")
+    file(GLOB BOOST_ALL ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Boost/bin/*.dll
+                        ${THIRD_PARTY_DIR}/boost_*/lib64-msvc-*/*.dll
+                        ${THIRD_PARTY_DIR}/boost_*/stage/lib/*.dll)
+    # GEOS 无 d 后缀（配置无关，两档都带）
+    file(GLOB GEOS_ALL ${THIRD_PARTY_DIR}/geos-*/bin/*.dll)
+    file(GLOB VTK_ALL ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/VTK/bin/*.dll)
+    # OpenNI2：PCL 1.15.1 AllInOne 不再随包，但 pcl_io.dll 对它 30 个 oni* 符号是
+    # **硬导入**（Delay Import Directory = 0），缺失则 pcl_io → Shapely3DCore 整链
+    # 加载失败。仓库在 third/openni2/ 自带一份（源自 OpenNI 官方 Redist）。
+    file(GLOB OPENNI2_ALL ${THIRD_PARTY_DIR}/openni2/*.dll)
 
-    set(ALL_RUNTIME_DLLS ${OPENCV_DLLS} ${PCL_DLLS} ${BOOST_DLLS} ${GEOS_DLLS} ${VTK_DLLS})
-    if(ALL_RUNTIME_DLLS)
-        add_custom_command(TARGET ${target_name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${DEPLOY_DIR}
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ALL_RUNTIME_DLLS} ${DEPLOY_DIR}
-            COMMENT "Copy third-party runtime DLLs to output directory"
-            VERBATIM
-        )
-    endif()
+    set(CFG_REL_FILES ${GEOS_ALL} ${OPENNI2_ALL})
+    set(CFG_DBG_FILES ${GEOS_ALL} ${OPENNI2_ALL})
+    foreach(f IN LISTS OPENCV_ALL PCL_ALL BOOST_ALL VTK_ALL)
+        get_filename_component(_name "${f}" NAME)
+        if(_name MATCHES "-gd\\.dll$" OR _name MATCHES "d\\.dll$")
+            list(APPEND CFG_DBG_FILES "${f}")
+        else()
+            list(APPEND CFG_REL_FILES "${f}")
+        endif()
+    endforeach()
+
+    # 运行时闭包补丁（全部是硬导入，缺失即整链加载失败）
+    # 变量名以 _rel / _dbg 结尾，据此归入对应配置清单。
+    alg_find_vc_runtime(_vcomp_rel  Release vcomp140.dll)
+    alg_find_vc_runtime(_libomp_rel Release libomp140.x86_64.dll)
+    alg_find_vc_runtime(_concrt_rel Release concrt140.dll)
+    alg_find_vc_runtime(_vcomp_dbg  Debug   vcomp140d.dll)
+    alg_find_vc_runtime(_libomp_dbg Debug   libomp140d.x86_64.dll)
+    alg_find_vc_runtime(_concrt_dbg Debug   concrt140d.dll)
+    foreach(var IN ITEMS _vcomp_rel _libomp_rel _concrt_rel _vcomp_dbg _libomp_dbg _concrt_dbg)
+        if(NOT ${var})
+            continue()
+        endif()
+        if("${var}" MATCHES "_dbg$")
+            list(APPEND CFG_DBG_FILES "${${var}}")
+        else()
+            list(APPEND CFG_REL_FILES "${${var}}")
+        endif()
+    endforeach()
+
+    list(REMOVE_DUPLICATES CFG_REL_FILES)
+    list(REMOVE_DUPLICATES CFG_DBG_FILES)
+
+    set(SCRIPT_DIR ${CMAKE_BINARY_DIR}/deploy)
+    alg_generate_deploy_script(Release "${DEPLOY_OUT_DIR}" "${SCRIPT_DIR}" "${CFG_REL_FILES}")
+    alg_generate_deploy_script(Debug   "${DEPLOY_DBG_DIR}" "${SCRIPT_DIR}" "${CFG_DBG_FILES}")
+
+    add_custom_command(TARGET ${target_name} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -P "${SCRIPT_DIR}/copy_runtime_$<CONFIG>.cmake"
+        COMMENT "Copy third-party runtime DLLs to ${ALG_OUTPUT_DIR}"
+        VERBATIM
+    )
 endfunction()
 
 # -----------------------------------------------------------------------------

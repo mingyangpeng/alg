@@ -35,8 +35,8 @@
 //   measure  get_axis_aligned_bounding_box / get_oriented_bounding_box /
 //            get_center / compute_mean_and_covariance / compute_point_cloud_distance
 //
-// 说明：Open3D 的 Ball Pivoting、FGR、Laplacian/Taubin 平滑、DBSCAN 在 PCL 1.9
-//   无对应实现或未预编译，本库用等效 PCL 能力替代（DBSCAN 基于 KdTree + 并查集，
+// 说明：Open3D 的 Ball Pivoting、FGR、Laplacian/Taubin 平滑、DBSCAN 在 PCL 1.15.1
+//   仍无对应实现或未预编译（1.9.1 同样），本库用等效能力替代（DBSCAN 基于 KdTree + 并查集，
 //   Taubin/Laplacian 点云平滑用 MLS 投影，网格平滑用 umbrella 算子自实现）。
 
 #include <pcl/point_types.h>
@@ -301,7 +301,8 @@ public:
     /// Poisson 重建前必须先做这一步（法线朝向不一致会导致表面翻面/空洞）。
     /// [in] k_neighbors  邻接图近邻数（典型 20~50；越大越平滑，代价 O(n·k)）
     /// 返回：朝向一致的新法线云；输入为空返回 nullptr。
-    /// 注意：PCL 1.9 无该实现，内部用 KdTree + Prim MST 实现（对应 Open3D 的图传播简化版）。
+    /// 注意：PCL 无一致切线法线朝向实现（1.9.1/1.15.1 同），内部用 KdTree + Prim MST
+    ///       实现（对应 Open3D 的图传播简化版）。
     static pcl::PointCloud<pcl::Normal>::Ptr featureOrientNormalsConsistentTangentPlane(
         const CloudConstPtr& src, const pcl::PointCloud<pcl::Normal>::ConstPtr& normals,
         int k_neighbors = 30);
@@ -393,7 +394,8 @@ public:
                               std::vector<float>& out_coeffs,
                               std::vector<int>& out_inliers);
 
-    /// 椭球拟合（自研手写 RANSAC，FitModel method 10 ellipsoid；PCL 1.9 无椭球模型）。
+    /// 椭球拟合（自研手写 RANSAC，FitModel method 10 ellipsoid；PCL 无椭球模型，
+    ///   1.15.1 的 SACMODEL_ELLIPSE3D 是椭圆而非椭球）。
     /// 9 点最小样本二次方程 JacobiSVD 零空间求解 + 特征分解取参；内点判定为 Sampson
     /// 一阶近似口径；fit 取值无关；半轴降序（out_coeffs[3] 恒最长）。
     /// [out] out_coeffs [cx,cy,cz, a,b,c, rx,ry,rz, 保留×3]（rvec = +Z 转到最长半轴的
@@ -408,7 +410,8 @@ public:
     /// 拟合球体。
     /// [out] out_center  球心 [x,y,z]
     /// [out] out_radius  球半径
-    /// 注意：PCL 1.9 球模型仅支持 RANSAC/LMEDS，传 MSAC 会自动回退 RANSAC。
+    /// 注意：本层固定 RANSAC（传 MSAC 亦回落 RANSAC）。两版 PCL 模型层都实现了
+    ///      getDistancesToModel，MSAC/LMEDS 并非不可用，只是本层不做方法切换。
     static bool fitSphere(const CloudConstPtr& src, FitMethod method, double distance_threshold,
                           std::vector<float>& out_center, double& out_radius,
                           std::vector<int>& out_inliers);
@@ -424,7 +427,7 @@ public:
     /// [out] out_axis   轴方向 [dx,dy,dz]（单位向量）
     /// [out] out_point  轴上一点 [x,y,z]
     /// [out] out_radius 圆柱半径
-    /// 注意：PCL 1.9 圆柱模型仅支持 RANSAC，method 参数被忽略。
+    /// 注意：本层固定 RANSAC，method 参数被忽略（模型层支持 MSAC/LMEDS，本层不切换）。
     static bool fitCylinder(const CloudConstPtr& src, FitMethod method, double distance_threshold,
                             std::vector<float>& out_axis, std::vector<float>& out_point,
                             double& out_radius, std::vector<int>& out_inliers);
@@ -455,9 +458,10 @@ public:
     /// [out] out_axis    轴方向 [dx,dy,dz]（单位向量）
     /// [out] out_angle   半开角（弧度，0~π/2）
     /// [out] out_inliers 局内点索引
-    /// 注意：① PCL 1.9 圆锥模型仅支持 RANSAC，method 参数被忽略；轴向无约束。
+    /// 注意：① 本层圆锥固定 RANSAC，method 参数被忽略；轴向无约束（模型层支持
+    ///       MSAC/LMEDS，本层不切换）。
     ///       ② 本接口直接构造 SampleConsensusModelCone + RANSAC——绕开
-    ///          SACSegmentationFromNormals 的 PCL 1.9 缺陷（其 CONE 分支用默认值
+    ///          SACSegmentationFromNormals 的旧缺陷（1.9.1 的 CONE 分支用默认值
     ///          0/0 覆盖开角约束，任何真实圆锥都 0 局内点）。
     ///       ③ 顶点由三切平面交解析求得，法线角度误差会被放大成顶点漂移——
     ///          distance_threshold 需覆盖该漂移（KNN 法线在曲面上的典型误差下，
@@ -466,8 +470,10 @@ public:
                         std::vector<float>& out_apex, std::vector<float>& out_axis,
                         double& out_angle, std::vector<int>& out_inliers);
 
-    /// 拟合圆环面（PCL 1.9 无 SACMODEL_TORUS——model_types.h 实证无此模型，
-    /// 全自研实现，不依赖法线：每点残差为点到环面面的精确距离）。
+    /// 拟合圆环面（全自研实现，不依赖法线：每点残差为点到环面面的精确距离）。
+    /// 不走 PCL 的原因：1.9.1 只有 SACMODEL_TORUS 枚举、没有模型类；1.15.1 有
+    /// sac_model_torus 但 SACSegmentation 的 switch 未接该分支（仍落 default），
+    /// 且其残差依赖法线；本层选纯几何残差。
     /// 数学口径：环面 = 中心 c + 单位轴 â + 主半径 R（管心圆）+ 管半径 r；
     ///   点 p 的子午面坐标 q=p−c，z=q·â（轴向距），ρ=‖q−z·â‖（径向距），
     ///   残差 r_i = sqrt((ρ−R)² + z²) − r（最近点必与 p 同子午面，故为精确距离）。
@@ -511,7 +517,7 @@ public:
     /// 圆柱度（GD&T 简化口径）：fitCylinder 局内点到轴距离与半径之差的峰峰值。
     /// [out] out_form            峰峰值（与坐标同单位）
     /// [out] out_axis/out_point/out_radius  拟合圆柱参数（同 fitCylinder）
-    /// 注意：PCL 1.9 圆柱模型仅支持 RANSAC，method 参数被忽略。
+    /// 注意：本层圆柱固定 RANSAC，method 参数被忽略（模型层支持 MSAC/LMEDS，本层不切换）。
     /// 返回：false = fitCylinder 失败 / 局内点 < 2。
     static bool measureCylinderForm(const CloudConstPtr& src, FitMethod method,
                                     double distance_threshold, double& out_form,
@@ -563,7 +569,7 @@ public:
     ///             global 由 fitInputClean 产生；含 NaN/Inf 输入时调用方须自行映射回原行号）；
     ///             -1 = 噪声，≥0 = 簇号（按簇大小降序编号）
     /// 返回：簇数量（不含噪声）
-    /// 注意：PCL 1.9 无 DBSCAN，内部用 KdTree 半径搜索 + 并查集实现。
+    /// 注意：PCL 无 DBSCAN 算子（1.9.1/1.15.1 同），内部用 KdTree 半径搜索 + 并查集实现。
     static int segmentDBSCAN(const CloudConstPtr& src, double eps, int min_points,
                              std::vector<int>& out_labels);
 
@@ -595,8 +601,9 @@ public:
 
     /// 条件欧氏聚类（高度差约束版）：邻点对同时满足欧氏距离 <= tolerance 且
     /// |Δz| <= max_height_diff 才连通，连通分量 = 簇。
-    /// 不走 PCL ConditionalEuclideanClustering（1.9 版条件函数是函数指针，
-    /// 无法捕获参数；且 SoA 容器无法传法线/颜色——高度差约束是 v1 容器下
+    /// 不走 PCL ConditionalEuclideanClustering（1.9.1 起就有 boost::function 重载、
+    /// 1.15.1 为 std::function，本可捕获参数；真正原因是 SoA 容器无法传法线/颜色，
+    /// 且需要确定性洪泛——高度差约束是 v1 容器下
     /// 可用的工业条件），KdTree 邻域 + 条件洪泛（显式栈遍历，连通分量与
     /// 遍历序无关）手工实现（segmentDBSCAN 同类的手工先例）。
     /// 工业口径：台阶/叠层工件按高度分层——z 差超过阈值的相邻点断开，
@@ -645,7 +652,7 @@ public:
     /// [in] target_normals  target 的法线（与 target 点一一对应，数量必须一致；
     ///                      NaN 法线内部按零向量处理，有效法线 < 3 返回 false）
     /// [in] init_transform  初始变换（可为 nullptr = 单位阵，行主序 4x4）
-    /// 注意：PCL 1.9 的点到面 LLS 求解在纯平面等退化几何上会产出 NaN 变换
+    /// 注意：点到面 LLS 求解（两版实现同）在纯平面等退化几何上会产出 NaN 变换
     ///       （薄几何：点数 < 6 或最薄方向 <= 1e-6×最长方向时预判回退），
     ///       此时内部自动回退到点到点 ICP；两者都失败才返回 false。
     static bool registICP_PointToPlane(const CloudConstPtr& source, const CloudConstPtr& target,
@@ -785,7 +792,10 @@ public:
     /// [out] out_normals     可选输出：每个输出点的法线（传 nullptr 不输出）
     /// 返回：平滑后的点云；src 为空/点数不足返回 nullptr。
     /// 注意：输出不含 rgb/intensity 等附加字段（MLS 内部不搬运，转回 PointT 时
-    ///       丢弃）；PCL 1.9 上采样路径强制计算法线，本接口已内部规避其空指针缺陷。
+    ///       丢弃）。必须开 compute_normals：1.9.1 的上采样路径会解引用只在
+    ///       compute_normals 为真时才分配的 normals_（1.15.1 已在 process() 里
+    ///       无条件 reset，此坑已修）；更根本的是输出点型为 PointNormal，法线只有
+    ///       compute_normals 为真时才写入输出字段。
     static CloudPtr surfaceSmoothMLS(const CloudConstPtr& src, double radius,
                                      int polynomial_order = 2, double voxel_size = 0.0,
                                      pcl::PointCloud<pcl::Normal>::Ptr* out_normals = nullptr);
@@ -838,12 +848,14 @@ public:
     /// [in] normals     与 src 一一对应的法线（必填）
     /// [in] resolution  体素边长（与坐标同单位，典型取点云平均间距的 1~2 倍）
     /// [in] padding_size 邻域填充格数（0~3；越大越能补小孔洞）
-    /// 注意（PCL 1.9 实现限制）：
-    ///   ① **要求每体素邻域 ≥10 个点**（硬编码），稀疏表面点云会返回空网格；
+    /// 注意（PCL 实现限制，1.9.1/1.15.1 同）：
+    ///   ① **要求每体素邻域 ≥10 个点**（硬编码，impl:680-686 的 `> 10`），
+    ///      稀疏表面点云会返回空网格；
     ///   ② 输出顶点是体素边上的插值点（阶梯状表面），精度约 leaf×padding，
     ///      不能当作精确拟合曲面用于高精度测量；
-    ///   ③ 输入包围盒最大边长 > 1 时 PCL 会把点云归一化，但**输出只做了尺度还原、
-    ///      绝对位置仍带偏移**——需要绝对坐标时，请先把点云平移到单位盒内再调用；
+    ///   ③ 输入包围盒最大边长 > 1 时 PCL 内部按该边长归一化；1.15.1 已用
+    ///      cloud_scale_factor_ 精确乘回（纯尺度对消，无平移偏差），故调用侧不得再
+    ///      自行补偿（1.9.1 两个重载都漏乘，旧版本曾在外层补乘）；
     ///   ④ 输出四边形面，本库已统一扇形三角化。
     static Mesh3d surfaceGridProjection(const CloudConstPtr& src,
                                         const pcl::PointCloud<pcl::Normal>::ConstPtr& normals,
@@ -863,14 +875,17 @@ public:
                                            int triangle_pixel_size = 1,
                                            bool adaptive_cut = true);
 
-    /// 网格拉普拉斯平滑（umbrella 算子，PCL 1.9 无 VTK 网格平滑的可用封装）：
+    /// 网格拉普拉斯平滑（umbrella 算子自实现）：
+    /// 注：PCL 1.15.1 有 surface/vtk_smoothing/vtk_mesh_smoothing_laplacian.h
+    ///     （1.9.1 亦有），但用它会让本库引入 VTK 9.4 动态依赖；为保持零 VTK 依赖
+    ///     仍走自研邻接结构。
     /// 每个顶点向邻居质心移动，抑制表面锯齿。
     /// [in] iterations  迭代次数（典型 5~20；<= 0 返回 valid=false）
     /// [in] lambda      步长 [0,1]（典型 0.3~0.6；> 1 内部钳到 1，<= 0 返回 valid=false）
     /// 注意：**拉普拉斯平滑会使曲面整体收缩**——球面半径随迭代单调减小
     ///      （实测球 R=10、λ=0.5：5 次→9.958，10 次→9.912，50 次→9.558）。
     ///      需要保形时减小 iterations/lambda；需要无收缩平滑请用 Taubin（λ/μ 交替），
-    ///      PCL 1.9 未提供，可按本函数同样的邻接结构自行扩展。
+    ///      PCL 未提供 Taubin 平滑，可按本函数同样的邻接结构自行扩展。
     /// 返回：平滑后的网格（顶点数/面数不变）；输入非法返回 valid=false。
     static Mesh3d surfaceMeshLaplacianSmooth(const Mesh3d& mesh,
                                              int iterations = 10, double lambda = 0.5);

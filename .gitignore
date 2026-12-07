@@ -11,6 +11,9 @@ dispatch/archive/   # 大体积历史文档归档不入库，权威文档为 doc
 .workbuddy/
 .zcode/
 node_modules/
+# 历史拼写错误的第三方目录（thrid 非 third）：仅本机残留的 PCL 1.9.1 半套安装，
+# 构建已完全不引用，整目录不入库。
+thrid/
 
 # 本地回归测试（源码保留在磁盘上，整目录不入库）
 tests/
@@ -36,9 +39,6 @@ sick_depth_fov.png
 *.log
 *.tmp
 _o_*
-# PCL 1.15.1 以单个归档 third/PCL-1.15.1.tar.gz 入库；
-# 解压后的散文件目录不入库，由 scripts/setup_pcl115.cmd 从归档恢复。
-third/PCL-1.15.1/
 
 # Python 工具
 __pycache__/
@@ -51,5 +51,6 @@ regist_*.txt
 !third/**/*.dll
 !third/**/*.exe
 #   output/ 规则本意忽略 build/output，却误伤了第三方库源码中名为 output 的目录
-!third/PCL-1.9.1/3rdParty/Boost/include/boost-1_68/boost/test/output/
+!third/PCL-1.15.1/3rdParty/Boost/include/boost-1_87/boost/test/output/
+!third/PCL-1.15.1/3rdParty/VTK/include/vtk-9.4/vtknlohmannjson/include/vtknlohmann/detail/output/
 !third/nlohmann_json/include/nlohmann/detail/output/

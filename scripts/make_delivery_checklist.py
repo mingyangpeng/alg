@@ -102,7 +102,9 @@ def main(argv):
     for p in files:
         n = p.name.lower()
         if n.startswith("pcl_") and n.endswith(".dll"):
-            (pcl_dbg if "_debug" in n else pcl_rel).append(p)
+            # PCL 1.15.1 的 Debug 版本名是单字母 d 后缀（pcl_commond.dll），
+            # 不是 1.9 时代的 _debug 后缀。
+            (pcl_dbg if n.endswith("d.dll") else pcl_rel).append(p)
         elif n.startswith("opencv") and n.endswith(".dll"):
             opencv.append(p)
         elif n.startswith("geos") and n.endswith(".dll"):
@@ -159,7 +161,7 @@ def main(argv):
     if boost:
         out.extend("- `%s`（%s）" % (p.name, human_size(p.stat().st_size)) for p in boost)
     else:
-        out.append("- 无 —— 预期（Boost 1.68 为静态链接，无运行时 DLL，见 src/DEPENDENCIES.md）")
+        out.append("- 无 —— 预期（Boost 1.87 为静态链接，无运行时 DLL，见 src/DEPENDENCIES.md）")
     out.append("")
 
     out.append("## 五、其他（未归类文件，%d 个）" % len(unclassified))

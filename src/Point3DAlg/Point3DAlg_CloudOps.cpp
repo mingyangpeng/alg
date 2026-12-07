@@ -35,7 +35,7 @@
 // 1.7.0 缺陷修复：FitModel method 7/8/9 不再经 PCL SAC 直调（sac_segmentation/
 // ransac/sac_model_stick 头已摘除），改为手写确定性搜索——PCA 精化需特征分解
 // 1.8.0 追加：FitModel method 10 = ellipsoid 椭球拟合（全自研手写 RANSAC——
-// PCL 1.9 无椭球模型：9 点最小样本二次方程 JacobiSVD 零空间求解 + 3x3 特征
+// PCL 无椭球模型（1.15.1 只有 SACMODEL_ELLIPSE3D 椭圆面，非椭球）：9 点最小样本二次方程 JacobiSVD 零空间求解 + 3x3 特征
 // 分解取参 + Sampson 一阶近似内点，见 FitEllipsoidRansac 注；同样依赖 Eigen）
 #include <Eigen/Dense>
 #include <Eigen/SVD>
@@ -425,7 +425,7 @@ int FitStickRansac(const CloudPtr& src, double threshold,
     return CP::fitStickRansac(src, threshold, coeffs, inlierIdx);
 }
 
-// method 10 公共段：椭球拟合（手写 RANSAC，1.8.0 自研——PCL 1.9 无椭球模型，
+// method 10 公共段：椭球拟合（手写 RANSAC，1.8.0 自研——PCL 无椭球模型，
 // 无底层包装可直调）。两阶段（固定种子，同 FitPlaneConstrained/FitStickRansac
 // 先例；fit 取值无关——仅 RANSAC，fit 1/2 回退且参数被忽略）。
 //   一般二次方程（系数含 2 的约定，与设计行/解码一一对应）：
@@ -976,8 +976,9 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
             }
             break;
         }
-        case 6: {   // torus：[cx,cy,cz, dx,dy,dz, R, r]（1.4.0 新增；全自研实现，
-                    // PCL 1.9 无环面模型——三种 fit 均支持：0/1 走采样稳健层、
+        case 6: {   // torus：[cx,cy,cz, dx,dy,dz, R, r]（1.4.0 新增；全自研实现——
+                    // 1.9.1 只有枚举无模型类，1.15.1 有模型类但 SACSegmentation 未接
+                    // 该分支且依赖法线；三种 fit 均支持：0/1 走采样稳健层、
                     // 2 走确定性多候选 LM，见 CloudProcessor::fitTorus 注释）
             std::vector<float> center, axis;
             double majorR = 0.0, tubeR = 0.0;
@@ -1020,7 +1021,8 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
         case 9: {   // stick：[px,py,pz, dx,dy,dz]（1.7.0 新增；布局同 line3D——
                     // PCL stick 系数第 7 值 line_width 本接口不输出。仅 RANSAC：
                     // fit 1/2 回退（参数被忽略，三 fit 同结果）——实现为手写
-                    // 点对搜索，见 api.h 支持度表与 FitStickRansac 注）
+                    // 点对搜索，见 api.h 支持度表与 FitStickRansac 注。
+                    // 1.15.1 已把 SACMODEL_STICK 标为 deprecated，为后续移除留提示）
             std::vector<float> coeffs;
             if (FitStickRansac(src, distance_threshold, coeffs, inlierIdx) != 0 ||
                 coeffs.size() < 6)
@@ -1030,7 +1032,7 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
             break;
         }
         case 10: {  // ellipsoid：[cx,cy,cz, a,b,c, rx,ry,rz, 保留×3]（1.8.0 新增；
-                    // 全自研手写 RANSAC——PCL 1.9 无椭球模型。9 点最小样本二次
+                    // 全自研手写 RANSAC——PCL 无椭球模型（1.9.1/1.15.1 同）。9 点最小样本二次
                     // 方程 SVD 零空间求解 + 特征分解椭球参数提取；内点判定为
                     // Sampson 一阶近似口径；仅 RANSAC：fit 1/2 回退（fit 取值
                     // 不影响结果）；半轴降序（coeffs[3] 恒最长）、rx/ry/rz =
@@ -1222,8 +1224,9 @@ int Point3DAlg_SegmentCloud(const Point3DAlg_PointCloud* in, int method,
             break;
         }
         case 5: {   // conditionalEuclidean：高度差约束条件欧氏聚类（1.6.0 新增；
-                    // 底层 KdTree+并查集手工实现——PCL 1.9 条件函数是函数指针
-                    // 无法捕获参数，见 CloudProcessor::segmentConditionalEuclidean）
+                    // 底层 KdTree+并查集手工实现——真正原因是 SoA 容器无法传
+                    // 法线/颜色且需确定性洪泛（PCL 1.9.1 起就有可捕获参数的
+                    // function 重载），见 CloudProcessor::segmentConditionalEuclidean）
             if (!p || n != 4) return -3;
             if (!(p[0] > 0.0)) return -3;
             const int minS = ParamInt(p, 1);

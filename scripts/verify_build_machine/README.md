@@ -15,7 +15,7 @@
 | vswhere | `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe`（VS 安装包自带） | 可改设 `ALGO_VERIFY_VCVARS64` 直接指向 `VC/Auxiliary/Build/vcvars64.bat` |
 | CMake | 3.16 及以上，且 `cmake.exe`、`ctest.exe` 在 PATH 中 | ctest 缺失输出 SKIP；cmake 缺失由构建步骤报 FAIL |
 | Python | 3.11 及以上（`scripts/algo_meta/check.py` 使用 `-I` 隐含的 `-P`） | `verify.cmd` 报 Python 未找到；可用 `ALGO_VERIFY_PYTHON` 指定完整路径 |
-| 第三方库 | `third/` 内 OpenCV 4.4.0、PCL 1.9.1、GEOS 3.15.0、Boost 1.68、Eigen 3.3+ | CMake 配置失败并打印原始错误 |
+| 第三方库 | `third/` 内 OpenCV 4.4.0、PCL 1.15.1、GEOS 3.15.0、Boost 1.87、Eigen 3.4.0 | CMake 配置失败并打印原始错误 |
 | 构建目录 | 仓库内可写目录，默认 `build` | 已存在其他生成器的缓存时，用 `--build-dir` 指向新目录；本工具不删除目录 |
 
 环境变量（可选）：

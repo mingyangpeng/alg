@@ -46,7 +46,7 @@ cmake --build build --config Release
 | 文档 | 内容 |
 |------|------|
 | src/DEVELOPMENT_RULES.md | 目录结构、分层规则、编码/命名等开发规范 |
-| src/DEPENDENCIES.md | 第三方依赖版本（OpenCV 4.4 / PCL 1.9 / GEOS / Boost 1.68 等） |
+| src/DEPENDENCIES.md | 第三方依赖版本（OpenCV 4.4 / PCL 1.15 / GEOS / Boost 1.87 等） |
 | src/Shapely2DCore/README.md | 2D Core 文档（GEOS + OpenCV 原子算子 API 详解） |
 | src/Shapely3DCore/README.md | 3D Core 文档（PCL 点云原子算子 API 详解） |
 | src/ShapelyAlg/README.md | 旧聚合库历史文档，源码保留但不构建，不作当前接口依据 |
@@ -67,7 +67,7 @@ cmake --build build --config Release
 - **6 个算法 DLL**：CommonAlg.dll、Shapely2DCore.dll、Shapely3DCore.dll、Image2DAlg.dll、Point3DAlg.dll、BusinessAlg.dll（完整清单见 scripts/make_delivery_checklist.py:21-28；档位组合见 docs/架构设计.md §3.6）
 - **对外接口算子上的 `@comui-node` 标注（约 105 个）**（image2d 70 + point3d 34 + business 2，随算子迭代持续增长；节点清单由算子注释生成，见 docs/接口文档.md §9；逐接口功能/参数见 docs/接口文档.md）
 - **20 个注册 ctest 的测试/验证 exe**（模块级 16 + 集成回归 4）：MathCore_test、MathOptim_test、CommonAlg_test、Shapely2DCore_test、Shapely3DCore_test、Image2DAlg_test、Image2DAlg_CalibTest、Point3DAlg_RegistTest、Point3DAlg_DomeFitTest、Point3DAlg_RegionPlaneTest、Point3DAlg_CloudDiffTest、Point3DAlg_CircleFitTest、Point3DAlg_ProfileTest、Point3DAlg_BumpReportTest、Point3DAlg_SickSynthTest、BusinessAlg_test、abi_contract_test、g5_plane_fit_regression、g5_selfdev_fit_regression、a4_heightmap_guard_test。另有 Point3DAlg_test（依赖 Z: 扫描数据，不注册 ctest）、Point3DAlg_RegistTool（配准工具）、Shapely3DCore_bench（基准程序）不注册 ctest。
-- **第三方运行时**：opencv_world440、OpenNI2、geos、pcl_*_release.dll（全量 20 个，代码直接依赖其中 12 个子模块——common/io/filters/features/kdtree/keypoints/octree/registration/sample_consensus/segmentation/surface/visualization，visualization 仅 Point3DAlg_RegistTool 可视化工具用）、vcomp140.dll（Shapely3DCore 的 CloudProcessorMesh.cpp 采用 `/openmp:llvm`，3D 档与全量档携带）等
+- **第三方运行时**：opencv_world440、OpenNI2、geos、pcl_*.dll（Release 20 个；生产 DLL 实际导入其中 12 个子模块——common/io/filters/features/kdtree/octree/recognition/registration/sample_consensus/search/segmentation/surface，visualization 仅 Point3DAlg_RegistTool 可视化工具用）、vcomp140.dll（PCL 侧 `/openmp`）+ libomp140.x86_64.dll（Shapely3DCore 的 CloudProcessorMesh.cpp 采用 `/openmp:llvm`）+ concrt140.dll（OpenCV 硬导入）等，均由 CMake 按 Release/Debug 分目录自动拷贝
 
 交付前核对：`python -I scripts/make_delivery_checklist.py` 生成 markdown 交付清单并自动核对必备项（6 个算法 DLL / 全量 node.json / pcl 20 个，缺失即告警），退出码 0=齐全 / 1=缺失 / 2=目录不存在。清单核对已纳入 `verify.cmd` 自动执行。
 一键只读验证：`scripts\verify_image2d.cmd` 与 `scripts\verify_point3d.cmd`（测试 exe / dumpbin 导出与依赖 / ctest / GetVersion 五源一致性 / 交付清单逐项核对）。scripts/ 下另存临时探针与链路脚本（`_wafer_*.py`、`_analyze_wafer.py`、`_test_comui_*.py` 等，`_` 前缀不入文档索引）。

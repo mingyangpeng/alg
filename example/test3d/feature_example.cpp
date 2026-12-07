@@ -423,6 +423,21 @@ int main()
         if (rc == 0)
             ALG_CHECK(mesh.vertex_count > 0 && mesh.face_count > 0 && meshIndexedOk(mesh),
                       "ReconstructSurface 网格投影输出非空网格");
+        // 尺度回归（半径 1 的球，包围盒边长 2 > 1 会触发 PCL 内部归一化）：
+        // PCL 1.15.1 的 reconstruct(points, polygons) 重载已自行乘回 cloud_scale_factor_，
+        // 调用侧若再补偿一次即为双重缩放，顶点会跑到 ±2 附近。这里断言顶点落在球附近。
+        if (rc == 0) {
+            double max_abs = 0.0;
+            for (int i = 0; i < mesh.vertex_count; ++i) {
+                for (int k = 0; k < 3; ++k) {
+                    const double v = std::fabs((double)mesh.vertices[i * 3 + k]);
+                    if (v > max_abs)
+                        max_abs = v;
+                }
+            }
+            std::printf("  info gridProjection max|v|=%.4f\n", max_abs);
+            ALG_CHECK(max_abs <= 1.3, "ReconstructSurface 网格投影顶点尺度未被二次放大（半径 1 球）");
+        }
         freeMesh(mesh, "ReconstructSurface 网格投影网格用 FreeMesh 释放并置空");
     }
     {

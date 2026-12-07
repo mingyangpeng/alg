@@ -26,7 +26,7 @@
 #include "CommonAlg/include/CommonAlg_FileUtil.h"
 
 // Boost 1.68 + MSVC 2022 兼容垫片：必须在任何 pcl/io 头之前
-#include "BoostCompat.h"
+#include "BoostCompat.h"   // 旧工具集兜底垫片；1.15.1+Boost 1.87 下为空操作
 
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>

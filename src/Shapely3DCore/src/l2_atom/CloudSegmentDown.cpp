@@ -86,13 +86,13 @@ int CloudProcessorImpl<PointT>::segmentMinCut(const CloudConstPtr& src, double s
         if (!std::isfinite(s.x) || !std::isfinite(s.y) || !std::isfinite(s.z))
             return ALGO_ERR_PARAM;
 
-    // PCL 1.9 无独立 compute()——extract() 即启动算法；clusters[0]=背景、
+    // 无独立 compute()（1.9.1/1.15.1 同）——extract() 即启动算法；clusters[0]=背景、
     // clusters[1]=前景；多个种子仍归一个 object 簇，只输出 clusters[1]。
     pcl::MinCutSegmentation<PointT> mc;
     mc.setInputCloud(src);
     mc.setSigma(sigma);
     mc.setSourceWeight(source_weight);
-    mc.setRadius(search_radius);   // PCL 1.9 参数名是 setRadius（非 setSearchRadius）
+    mc.setRadius(search_radius);   // 参数名是 setRadius（非 setSearchRadius；两版同）
     CloudPtr seeds(new pcl::PointCloud<PointT>);
     seeds->reserve(foreground_seeds.size());
     for (const Point3d& s : foreground_seeds) {

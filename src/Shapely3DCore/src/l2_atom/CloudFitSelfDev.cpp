@@ -391,7 +391,7 @@ int CloudProcessorImpl<PointT>::fitStickRansac(const CloudConstPtr& src, double 
 // ---------------------------------------------------------------------------
 // fitEllipsoidRansac：椭球拟合（FitModel method 10 公共段）
 // ---------------------------------------------------------------------------
-// 全自研手写 RANSAC——PCL 1.9 无椭球模型，无底层包装可直调。两阶段（固定种子，
+// 全自研手写 RANSAC——PCL 无椭球模型（1.9.1/1.15.1 同），无底层包装可直调。两阶段（固定种子，
 // 同 fitPlaneConstrained / fitStickRansac 先例；fit 取值无关——仅 RANSAC，
 // fit 1/2 回退且参数被忽略）。
 //   一般二次方程（系数含 2 的约定，与设计行/解码一一对应）：

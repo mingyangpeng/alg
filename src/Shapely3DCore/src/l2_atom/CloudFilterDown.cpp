@@ -91,7 +91,8 @@ int CloudProcessorImpl<PointT>::filterMedianFilter(const CloudConstPtr& src, int
     if (win % 2 == 0)
         ++win;   // 偶数自动 +1（与 api.h 表注口径一致）
 
-    // PCL 1.9 的 applyFilter 要求有序点云；按"1 列 × N 行"伪有序化呈递：
+    // applyFilter 要求有序点云（1.9.1/1.15.1 同，median_filter.hpp 的 isOrganized 检查）；
+    // 按"1 列 × N 行"伪有序化呈递：
     // 窗口沿输入点序滑动，仅平滑 z（x/y 保持不变）；非有限中心点原样保留、
     // 非有限邻点不参与取中值。
     CloudPtr org(new pcl::PointCloud<PointT>(*src));

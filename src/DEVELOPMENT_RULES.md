@@ -401,7 +401,7 @@ ninja deploy_all
 | 库 | 版本 | 位置 | 用途 |
 |---|---|---|---|
 | OpenCV | 4.4.0 | `third/opencv-4.4.0/` | 2D 图像算子；3D 链一期保留 |
-| PCL | 1.15.1 | `third/PCL-1.15.1/`（本机生成，不入库） | 3D 点云算子（必选）； clone 后运行 `scripts/setup_pcl115.cmd` 从 `D:\PCL-1.15.1` 拷回 |
+| PCL | 1.15.1 | 归档 `third/PCL-1.15.1.tar.gz`（LFS）→ 解压到 `third/PCL-1.15.1/` | 3D 点云算子（必选）； clone 后运行 `scripts/setup_pcl115.cmd` 从归档解压 |
 | GEOS | 3.15.0 | `third/geos-3.15.0/` | 2D 几何布尔运算 |
 | Boost / Eigen / FLANN | Boost 1.87、Eigen 3.4（目录 `Eigen3`） | 随 PCL 1.15.1 的 `3rdParty/` | 数学与 PCL 依赖 |
 | nlohmann_json | header-only | `third/nlohmann_json/single_include` | JSON 配置解析 |

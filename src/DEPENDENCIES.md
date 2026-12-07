@@ -31,11 +31,12 @@
 |------|------|------|------|
 | PCL | 1.15.1 | 3D 点云处理、配准、滤波、特征、分割 | `third/PCL-1.15.1/`（本机生成，不入库） |
 
-**获取方式：** PCL 1.15.1 AllInOne 二进制约 2.3 GB（1029 个 Git LFS 对象），
-不纳入版本库；用官方安装包 `PCL-1.15.1-AllInOne-msvc2022-win64.exe`
-静默安装到 `D:\PCL-1.15.1`（NSIS `/S /D=D:\PCL-1.15.1`，短路径绕开 Windows
-260 字符限制），再运行 `scripts/setup_pcl115.cmd` 拷回 `third/PCL-1.15.1`。
-该目录已被 `.gitignore` 忽略。新机器 clone 后必须先执行这两步才能编译 3D 链。
+**获取方式：** PCL 1.15.1 以单个归档 `third/PCL-1.15.1.tar.gz`（449 MB，Git LFS）
+纳入版本库。新机器 clone 后运行 `scripts/setup_pcl115.cmd` 解压到
+`third/PCL-1.15.1` 即可编译 3D 链；该散文件目录已被 `.gitignore` 忽略。
+归档缺失时脚本回退到本机安装目录 `D:\PCL-1.15.1`（用官方
+`PCL-1.15.1-AllInOne-msvc2022-win64.exe` 静默安装，NSIS `/S /D=D:\PCL-1.15.1`，
+短路径绕开 Windows 260 字符限制）。
 
 **模块依赖：**
 - common, io, filters, features, kdtree, keypoints, octree, registration, sample_consensus, segmentation, surface, visualization（全仓实际 include 的 12 个子模块；search 经 kdtree 传递依赖）

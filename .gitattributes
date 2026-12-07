@@ -5,3 +5,5 @@ third/**/*.dll filter=lfs diff=lfs merge=lfs -text
 third/**/*.exe filter=lfs diff=lfs merge=lfs -text
 third/**/*.a filter=lfs diff=lfs merge=lfs -text
 third/**/*.so filter=lfs diff=lfs merge=lfs -text
+# PCL 1.15.1 以单个归档入库（449 MB），避免 2.4 万个散文件撑断推送连接
+third/PCL-1.15.1.tar.gz filter=lfs diff=lfs merge=lfs -text

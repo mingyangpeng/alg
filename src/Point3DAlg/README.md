@@ -1,15 +1,15 @@
 # Point3DAlg —— 通用 3D 模块
 
-`src/Point3DAlg` 是面向 ComUI 宿主的通用 3D 算法库：**SICK Ranger3 扫描数据读取（拼接/交织）**、**点云配准（手动粗调 + 6 策略精配准）**、**量测四件套**（bump 高度 / 平面度 / 共面性 / 金标准 NG 对比）、**通用点云算子 C API**（1.1.0 起：文件读写/滤波/裁剪/变换；1.2.0 起：拟合/分割/搜索/度量/法线/特征/关键点/表面重建/HeightMap 桥接；1.3.0 起：FitModel 增空间直线拟合、FilterCloud 增近似体素降采样；1.4.0 起：FitModel 增圆环面拟合，拟合族工业模型齐备；1.5.0 起：GD&T 几何公差组——圆度/圆柱度/位置度/平面残差/网格带符号距离；1.6.0 起：SegmentCloud 聚类/分割扩展——条件欧氏聚类（高度差约束）/地面分割 PMF/minCut 图割；1.7.0 起：FilterCloud 增复合条件去除/中值滤波/格网最低点，FitModel 增平行/垂直平面（轴约束 +Z）与线段拟合；1.8.0 起：八叉树/体素空间检索组——体素检索/盒检索/双云变化检测（KdTree 近邻与八叉树 KNN/半径同结果，不重复封装）。算法与 UI 物理隔离，ComUI 适配层与节点声明全在 `integration/comui/`。
+`src/Point3DAlg` 是面向 ComUI 宿主的通用 3D 算法库：**SICK Ranger3 扫描数据读取（拼接/交织）**、**点云配准（手动粗调 + 10 策略精配准）**、**量测四件套**（bump 高度 / 平面度 / 共面性 / 金标准 NG 对比）、**通用点云算子 C API**（1.1.0 起：文件读写/滤波/裁剪/变换；1.2.0 起：拟合/分割/搜索/度量/法线/特征/关键点/表面重建/HeightMap 桥接；1.3.0 起：FitModel 增空间直线拟合、FilterCloud 增近似体素降采样；1.4.0 起：FitModel 增圆环面拟合，拟合族工业模型齐备；1.5.0 起：GD&T 几何公差组——圆度/圆柱度/位置度/平面残差/网格带符号距离；1.6.0 起：SegmentCloud 聚类/分割扩展——条件欧氏聚类（高度差约束）/地面分割 PMF/minCut 图割；1.7.0 起：FilterCloud 增复合条件去除/中值滤波/格网最低点，FitModel 增平行/垂直平面（轴约束 +Z）与线段拟合；1.8.0 起：八叉树/体素空间检索组——体素检索/盒检索/双云变化检测（KdTree 近邻与八叉树 KNN/半径同结果，不重复封装）；1.9.0 起：深度图→点云四件套——16 位 TIFF/PNG（32F TIFF）读入 + LMI/GeoTIFF 标定 + 一步出点云；1.10.0 起：对照 PCL 1.15.1 补缺的 method 扩展批（无新导出）——FilterCloud 增 method 14~20（局部最高点剔除/视锥裁剪/任意多面体裁剪/模型离群剔除/快速双边平滑/阴影点去除/体素遮挡降采样）、ExtractCloud 增 method 5（多边形棱柱提取）、SegmentCloud 增 method 8（双云差异分割，**签名新增 other 基准云参数**）；1.11.0 起：PCL 1.15.1 二批 + Open3D 对标批（无新导出）——FilterCloud 增 method 21=morphological 点云形态学（op 0~3 + resolution，仅改 z、点数不变）/ 22=projectModel 任意免法线模型投影（sac_model + 系数，点数不变）、ExtractCloud 增 method 6=boundaryPoints 边界点提取（radius + angle_deg，输出边界点子云）、SegmentCloud 增 method 9=otsuHeight Otsu 高度自动分割（bins 2~1024，恒 2 段 above/below）、Regist 增策略 8=稳健 ICP Huber 核 / 9=稳健 ICP Tukey 核（自研，逐迭代中位截断 + 核权重 + 加权 SVD）；1.12.0 起：PCL 1.15.1 三批 + GD&T 补全（无新导出）——FitModel 增 method 12=quadricSurface 一般二次曲面（θ=[a,b,c,f,g,h,p,q,r,d]，仅 RANSAC；PCL 无二次曲面模型故自研）、MeasureCloud 增 method 8=parallelism 平行度 / 9=perpendicularity 垂直度（GD&T——datum 给基准面法线，被测面拟合后出角度偏差/残差峰峰值 pv/内点数）、Regist 增策略 10=GlobalFeature 全局特征粗配准（体素下采样 + 半径法线 + FPFH + SAC-IA，不读初值，PCL 1.15.1 无 FGR 故走特征匹配路线）。算法与 UI 物理隔离；节点声明以 `include/*_api.h` 的 `@comui-node` 标注为唯一事实源（本仓库无 ComUI 适配层运行时代码）。
 
 ## 定位与依赖
 
 ```
 Point3DAlg.dll
  ├─ CommonAlg.dll   (JSON 封装：SickReader 读 recipe/common/Scan3DPart 配置)
- ├─ ShapelyAlg.dll  (CloudProcessor：配准 ICP 家族；仅 PCL_FOUND 时链接)
+ ├─ Shapely3DCore.dll  (CloudProcessor/CloudIO 等 L1–L4 门面：配准/滤波/拟合族；仅 PCL_FOUND 时链接)
  ├─ opencv_world440.dll (仅 SaveDepthView/DrawFovBoxes 可视函数)
- └─ PCL 运行时（ShapelyAlg 的传递依赖）
+ └─ PCL 运行时（Shapely3DCore 的传递依赖：pcl_common/search/kdtree/filters/features/registration/segmentation/recognition/surface 等）
 ```
 
 核心读取链路（`Point3DAlg_SickReader.cpp`）为**纯 C++ 实现，无 PCL/OpenCV 依赖**；配准与量测层在 `tools/` 下，依赖 PCL，按 `PCL_FOUND` 守卫编译（缺失时库内不含配准/量测层）。
@@ -19,21 +19,22 @@ Point3DAlg.dll
 | 文件 | 说明 |
 |------|------|
 | `Point3DAlg_SickReader.h/.cpp` | **SICK 扫描读取核心**：.dat 平面布局 → FOV 结构（阶段1编码器）→ 多线程读图（阶段2）→ 单机拼接 → 多相机交织 → 深度图/点云；含 json 配置读取与 PNG/PLY 保存套件 |
-| `Point3DAlg_SickIO.cpp` | 一步式 C 接口（ReadSickCloud：folder → 点云，错误码 0/-1/-2/-3/-4）+ 版本/生命周期（当前 1.8.0）+ 通用点云容器 + SICK 深层句柄族实现（不依赖 PCL） |
+| `Point3DAlg_SickIO.cpp` | 一步式 C 接口（ReadSickCloud：folder → 点云，错误码 0/-1/-2/-3/-4）+ 版本/生命周期（当前 1.12.0）+ 通用点云容器 + SICK 深层句柄族实现（不依赖 PCL） |
+| `Point3DAlg_DepthIO.cpp` | 1.9.0 **深度图→点云**四件套：`LoadDepthImage` 读 16 位 TIFF/PNG（32 位浮点 TIFF 亦支持）→ `Point3DAlg_DepthImage` 容器（16S 的 -32768 / 16U 的 0 / 浮点非有限统一归一为 NaN；标定取 LMI ImageDescription 或 GeoTIFF ModelPixelScale+Tiepoint）+ `DepthImageToCloud` 一步出点云 + `DepthToCloud` 底层（显式换算参数）+ `FreeDepthImage`；前三个纯算术无 PCL、LoadDepthImage 依赖 OpenCV 解码（无 OpenCV 构建返 -9） |
 | `include/Point3DAlg_api.h` | C API 主头：错误码全局约定、`Point3DAlg_PointCloud`/`Point3DAlg_Mesh`/`Point3DAlg_HeightMap` 容器、全部点云算子声明（各接口 params/输出布局表以本头注释为权威） |
 | `include/Point3DAlg_SickApi.h` | SICK 深层 C 接口声明（句柄族；C++ 宿主头，含输出缓冲布局与错误码口径） |
-| `Point3DAlg_CloudOps.cpp` | 点云算子 C 封装（1.1.0 LoadCloud/SaveCloudEx/Filter/Extract/Transform + 1.2.0 FitModel/SegmentCloud/Search/Measure/Normals/Feature/Keypoints/Surface/MeshOp/HeightMap 族；封装 ShapelyAlg::CloudIO/CloudProcessor，点型 PointXYZ，**PCL_FOUND 守卫编译**） |
-| `Point3DAlg_test.cpp` | C API 测试：A 部分 = 通用接口（合成数据 A1~A13，恒跑）；B 部分 = SICK 端到端 + 深层接口（依赖 `Z:/ScanImage/3D` 外部数据，**不注册 ctest**，数据缺失打印 SKIP） |
-| `tools/Point3DAlg_Regist.h/.cpp` | 配准算法层（纯函数零 UI）：6 策略 ICP-P2P/ICP-P2PL/GICP/FPFH+RANSAC/NDT/PCA + 手动变换操作 + 变换读写 |
+| `Point3DAlg_CloudOps.cpp` | 点云算子 C 封装（1.1.0 LoadCloud/SaveCloudEx/Filter/Extract/Transform + 1.2.0 FitModel/SegmentCloud/Search/Measure/Normals/Feature/Keypoints/Surface/MeshOp/HeightMap 族；封装 shapely::CloudIO/CloudProcessor，点型 PointXYZ，**PCL_FOUND 守卫编译**） |
+| `Point3DAlg_test.cpp` | C API 测试：A 部分 = 通用接口（合成数据 A1~A13）；B 部分 = SICK 端到端 + 深层接口（依赖 `Z:/ScanImage/3D` 外部数据，数据缺失打印 SKIP）。**当前未编入任何 CMake 目标**（同 `tests/` 家族，见"测试与验证"） |
+| `tools/Point3DAlg_Regist.h/.cpp` | 配准算法层（纯函数零 UI）：10 策略 ICP-P2P/ICP-P2PL/GICP/FPFH+RANSAC/NDT/PCA/多尺度 ICP/稳健 ICP（Huber 核）/稳健 ICP（Tukey 核）/全局特征粗配准（FPFH+SAC-IA） + 手动变换操作 + 变换读写 |
 | `tools/Point3DAlg_RegistTool.cpp` | 手动配准交互工具（PCLVisualizer + 键盘，独立 exe；键位限制见 tools/README.md） |
-| `tools/Point3DAlg_RegistTest.cpp` | 配准算法层单测（26 check，ctest） |
+| `tools/Point3DAlg_RegistTest.cpp` | 配准算法层单测（46 check，`Point3DAlg_RegistTest.exe` 直跑） |
 | `tools/Point3DAlg_DomeFit.h/.cpp` | **拱形球顶拟合**：稳健基面 → 聚类 → Kåsa 球拟合 → bump 高度/apex/球心/R + 统计（含共面性两口径） |
-| `tools/Point3DAlg_DomeFitTest.cpp` | 球顶拟合测试（合成自检注册 ctest；带 PLY 参数 = 真实数据对照 `scripts/_wafer_dome_baseline.py` 基准断言） |
+| `tools/Point3DAlg_DomeFitTest.cpp` | 球顶拟合测试（合成自检；带 PLY 参数 = 真实数据对照基准。未编入 CMake） |
 | `tools/Point3DAlg_RegionPlane.h/.cpp` | **ROI 平面量测**：XY 矩形稳健平面拟合 → 高度/平面度 PV/σ/系数 |
-| `tools/Point3DAlg_RegionPlaneTest.cpp` | 平面量测测试（19 check，ctest） |
+| `tools/Point3DAlg_RegionPlaneTest.cpp` | 平面量测测试（19 check，未编入 CMake） |
 | `tools/Point3DAlg_CloudDiff.h/.cpp` | **点云高度差对比**：栅格 z 中位 → 逐格差值统计 + 超差判定 + 差值点云；可选 XY 粗对齐（格域 RMS 搜索 + 重叠 70% 门槛） |
-| `tools/Point3DAlg_CloudDiffTest.cpp` | 高度差测试（31 check，ctest） |
-| `tools/Point3DAlg_SickSynthTest.cpp` | SICK 拼接合成回归（自造 .dat：列映射/交织/偏移对齐/FOV 框/蛇形 2 pass/自然序，40 check，ctest） |
+| `tools/Point3DAlg_CloudDiffTest.cpp` | 高度差测试（31 check，未编入 CMake） |
+| `tools/Point3DAlg_SickSynthTest.cpp` | SICK 拼接合成回归（自造 .dat：列映射/交织/偏移对齐/FOV 框/蛇形 2 pass/自然序，40 check，未编入 CMake） |
 | `tools/Point3DAlg_FitUtil.h` | 量测数值内核（MedianOf/FitPlaneZ，header-only，量测家族共用） |
 | `tools/Point3DAlg_CircleFit.h/.cpp` | **圆/孔位量测**：高度切片 → 聚类 → Kåsa 圆拟合（圆心/孔径/RMS），FitCircle2D 支持独立轮廓点 |
 | `tools/Point3DAlg_Profile.h/.cpp` | **轮廓截面量测**：线段带内投影 → 弧长分格 z 中位 → 剖面点列 + 台阶落差 max_step |
@@ -41,34 +42,38 @@ Point3DAlg.dll
 | `SickReader::StitchQuality` | **拼接质量自检**：多相机衔接带格级 z 差统计（σ/超差检出） |
 | `tools/README.md` | 配准工具专项文档（键位表/已知键位问题/精度说明） |
 
-ComUI 适配层：`integration/comui/Point3DAlg_comui.cpp`；节点声明：`integration/comui/point3d_*.node.json`（33 个）。
+ComUI 节点声明：**写在本目录 `include/Point3DAlg_api.h` 的 `@comui-node` 注释里（唯一事实源）**，由宿主 `tools/gen_node_json.py` 生成 `*.node.json`；本仓库不含 `integration/comui` 适配层运行时代码。注意 `*_Comui*` 统一 ABI 入口（int32(const AlgoCInput*, AlgoCOutput*)）**不在本仓库源码树内**——从源码重建的 DLL 只导出下列 C API，直接覆盖宿主 `comdll/algo/alg/output` 会让依赖 Comui 入口的节点失效。
 
 ## 接口速查
 
-### C ABI（共导出 50 个：25（1.0.0 及同期工具接口 + 1.1.0 累计）+ 17（1.2.0 P1/P2）+ 5（1.5.0 GD&T）+ 3（1.8.0 八叉树/体素检索）；1.3.0/1.4.0/1.6.0/1.7.0 无新导出，FilterCloud/FitModel/SegmentCloud 扩展取值域）
+### C ABI（dumpbin 实测 73 个 C 导出名 = 56 个对外接口 + 17 个 Regist* 配准工具函数；1.9.0 新增 4 个：LoadDepthImage / DepthImageToCloud / DepthToCloud / FreeDepthImage；1.10.0/1.11.0/1.12.0 无新增导出（仍 73 个 C 导出名；1.12.0 仅 method 12 / method 8~9 / 策略 10 枚举域扩展））
 
 | 函数 | 用途 |
 |---|---|
 | `Point3DAlg_ReadSickCloud(folder, frame, recipe, common, &xyz, &count)` | 一步式：扫描文件夹 → SoA 点云（mm）。返回 0 / -1 参数 / **-2 无 .dat / -3 帧越界** / -4 配置数据错误 |
+| `Point3DAlg_LoadDepthImage(path, flags, &img)` | **1.9.0** 读 16 位 TIFF/PNG（32F TIFF 亦支持）→ `Point3DAlg_DepthImage`（raw 采样 + 六项标定 + has_calib 0/1/2）；LMI 16S 按 -32768 判无效、16U 按 0 判无效（flags 可关）、浮点按非有限判无效；路径 UTF-8 优先（含中文路径可用）；依赖 OpenCV，无 OpenCV 构建 -9 |
+| `Point3DAlg_DepthImageToCloud(&img, &out)` | **1.9.0** 容器自带标定 → 点云（has_calib≠1 → -3：无标定请改用 DepthToCloud、Y 非等距不支持） |
+| `Point3DAlg_DepthToCloud(depth, rows, cols, x_step, y_step, x_origin, y_origin, z_scale, z_offset, flags, &out)` | **1.9.0** 底层：行主序 float 深度 + 显式换算参数（X=x0+col·x_step，Y=y0±row·y_step，Z=depth·z_scale+z_offset）；flags = ROW_DESC(1, 图像行向下→Y 向上)/KEEP_ZERO(2, 0 视为合法深度)；纯算术无 PCL/OpenCV |
+| `Point3DAlg_FreeDepthImage(&img)` | **1.9.0** 释放深度容器（NULL 安全，free depth 后清零） |
 | `Point3DAlg_FreeBuffer` | 释放 ReadSickCloud / SICK 深层接口 / FitModel 内点 / Normals·Feature·MeshOp 数组输出 |
 | `Point3DAlg_LoadSickConfig(recipe, common, &cfg, err, len)` | 读配方/通用参数 json → SickConfig（错误码 1~6 + err_msg） |
 | `Point3DAlg_SaveCloud / SaveDepth / SaveDepthView / DrawFovBoxes` | PLY 点云 / 16 位深度 PNG / 8 位可视 PNG / FOV 框标注 |
-| `Point3DAlg_GetVersion / Init / Cleanup` | 版本（"1.8.0"）/ 初始化（占位）/ 清理（占位） |
+| `Point3DAlg_GetVersion / Init / Cleanup` | 版本（"1.12.0"）/ 初始化（占位）/ 清理（占位） |
 | `Point3DAlg_FreeCloud(&cloud)` / `FreeClouds(segments, count)` | 释放 `Point3DAlg_PointCloud` / `SegmentCloud` 段数组（均 NULL 安全） |
 | `Point3DAlg_LoadCloud(path, type, delimiter, &out)` | 读点云文件（0=PCD 1=PLY 2=TXT；TXT 分隔符 NULL=空白切分） |
 | `Point3DAlg_SaveCloudEx(path, type, &cloud, binary)` | 写点云文件（binary 仅 PLY 生效；PCD 恒二进制、TXT 恒文本） |
-| `Point3DAlg_FilterCloud(&in, method, params, n, &out)` | 滤波/降采样 14 method（0=voxel … 9=conditionalXYZ、10=approxVoxel 近似体素（1.3.0）、11=conditionalRemoval 复合条件去除 12=medianFilter 中值滤波 13=gridMinimum 格网最低点（均 1.7.0），params 布局见 api.h 表） |
-| `Point3DAlg_ExtractCloud(&in, method, indices, n, params, m, &out)` | 提取/裁剪 5 method（0=byIndices … 4=cropPolygonROI） |
+| `Point3DAlg_FilterCloud(&in, method, params, n, &out)` | 滤波/降采样 23 method（0=voxel … 9=conditionalXYZ、10=approxVoxel 近似体素（1.3.0）、11=conditionalRemoval 复合条件去除 12=medianFilter 中值滤波 13=gridMinimum 格网最低点（均 1.7.0）、14=localMaximum 局部最高点剔除 15=frustumCulling 视锥裁剪 16=cropHull 任意多面体裁剪 17=modelOutlierRemoval 模型离群剔除 18=fastBilateral 快速双边平滑 19=shadowPoints 阴影点去除 20=voxelOcclusion 体素遮挡降采样（均 1.10.0）、21=morphological 点云形态学 22=projectModel 任意模型投影（均 1.11.0），params 布局见 api.h 表） |
+| `Point3DAlg_ExtractCloud(&in, method, indices, n, params, m, &out)` | 提取/裁剪 7 method（0=byIndices … 4=cropPolygonROI 5=polygonalPrism 多边形棱柱提取（1.10.0，底面多边形+z_min/z_max 高度带） 6=boundaryPoints 边界点提取（1.11.0，radius+angle_deg 角度准则，输出边界点子云）） |
 | `Point3DAlg_TransformCloud(&in, method, params, n, &out)` | 空间变换 7 method（0=applyMatrix(4x4 行主序) … 6=project） |
-| `Point3DAlg_FitModel(&in, method, fit, threshold, coeffs, cap, &inliers, &n)` | 通用拟合 11 model（0=plane[4] 1=sphere[4] 2=cylinder[7] 3=circle3D[7] 4=cone[7] 5=line3D[6] 空间直线（1.3.0） 6=torus[8] 圆环面（1.4.0，全自研——PCL 1.9 无环面模型） 7=parallelPlane[4] 8=perpendicularPlane[4] 平行/垂直平面（1.7.0，轴约束 +Z——1.7.0 缺陷修复后为手写确定性搜索 FitPlaneConstrained（非 PCL 直调），三 fit 统一内点计数评分） 9=stick[6] 线段（1.7.0，仅 RANSAC——1.7.0 缺陷修复后为手写点对搜索 FitStickRansac（弃 PCL 直调），内点 PCA 精化 + 本层点到线重选内点） 10=ellipsoid[12] 椭球（1.8.0，全自研——PCL 1.9 无椭球模型，仅 RANSAC，Sampson 内点口径））× 3 fit（0=RANSAC 1=MSAC 2=LMS）；capacity 不足 → -3 回填所需长度 |
-| `Point3DAlg_SegmentCloud(&in, method, params, n, &segs, &count)` | 分割 8 method（0=planeRANSAC 1=euclideanCluster 2=dbscan 3=regionGrowing 4=planesMulti 5=conditionalEuclidean 条件欧氏·高度差约束（1.6.0，KdTree+条件洪泛手工实现） 6=groundPlane 地面分割 PMF（1.6.0，恒 2 段） 7=minCut 图割前景（1.6.0，需前景种子））→ 段数组（FreeClouds 释放） |
+| `Point3DAlg_FitModel(&in, method, fit, threshold, coeffs, cap, &inliers, &n)` | 通用拟合 13 model（0=plane[4] 1=sphere[4] 2=cylinder[7] 3=circle3D[7] 4=cone[7] 5=line3D[6] 空间直线（1.3.0） 6=torus[8] 圆环面（1.4.0，全自研——PCL 1.9 无环面模型） 7=parallelPlane[4] 8=perpendicularPlane[4] 平行/垂直平面（1.7.0，轴约束 +Z——1.7.0 缺陷修复后为手写确定性搜索 FitPlaneConstrained（非 PCL 直调），三 fit 统一内点计数评分） 9=stick[6] 线段（1.7.0，仅 RANSAC——1.7.0 缺陷修复后为手写点对搜索 FitStickRansac（弃 PCL 直调），内点 PCA 精化 + 本层点到线重选内点） 10=ellipsoid[12] 椭球（1.8.0，全自研——PCL 1.9 无椭球模型，仅 RANSAC，Sampson 内点口径） 11=robustPlane[4] 稳健平面（fit 复用为 estimator：0=LTS 1=MAD_TRIM 2=MM） 12=quadricSurface[10] 一般二次曲面（1.12.0，全自研——θ=[a,b,c,f,g,h,p,q,r,d]（‖θ‖=1），方程 a·x²+b·y²+c·z²+2f·yz+2g·zx+2h·xy+2p·x+2q·y+2r·z+d=0（系数含 2 的约定）；9 点 SVD 零空间 + Sampson 内点 + 两轮精化，与 method 10 同内核但不判椭球合法性；仅 RANSAC，输出 θ 本体（θ 与 −θ 同曲面，符号不稳定），点到面距离需按 |F|/‖∇F‖ 自行复算））× 3 fit（0=RANSAC 1=MSAC 2=LMS）；capacity 不足 → -3 回填所需长度 |
+| `Point3DAlg_SegmentCloud(&in, method, other, params, n, &segs, &count)` | 分割 10 method（0=planeRANSAC 1=euclideanCluster 2=dbscan 3=regionGrowing 4=planesMulti 5=conditionalEuclidean 条件欧氏·高度差约束（1.6.0，KdTree+条件洪泛手工实现） 6=groundPlane 地面分割 PMF（1.6.0，恒 2 段） 7=minCut 图割前景（1.6.0，需前景种子） 8=segmentDifferences 双云差异分割（1.10.0，other=基准云——**1.10.0 签名新增 other 参数**，其余 method 传 NULL） 9=otsuHeight Otsu 高度自动分割（1.11.0，自研 z 直方图类间方差最大化，恒 2 段 above/below））→ 段数组（FreeClouds 释放） |
 | `Point3DAlg_KnnSearch(&in, query[3], k, &idx, &dist, &n)` | KdTree KNN（dist = 欧氏距离升序；k<=0 → -3） |
 | `Point3DAlg_RadiusSearch(&in, query[3], r, &idx, &dist, &n)` | KdTree 半径搜索（dist = 欧氏距离**升序**，封装层排序——FLANN 半径搜索原生无序；r<=0 → -3；0 命中属成功） |
 | `Point3DAlg_OctreeVoxelSearch(&in, query[3], res, &idx, &dist, &n)` | **1.8.0** 八叉树体素检索：查询点所在体素（边长 res）内全部点（dist = 到查询点欧氏距离升序；res<=0 → -3；空体素 0 命中属成功） |
 | `Point3DAlg_OctreeBoxSearch(&in, box_min[3], box_max[3], &idx, &dist, &n)` | **1.8.0** 八叉树盒检索：轴对齐盒内全部点，闭区间含边界（dist = 到盒中心欧氏距离升序；任一维 min>=max/NaN → -3） |
 | `Point3DAlg_OctreeChangeDetection(&in_base, &in_cmp, min_res, &idx, &dist, &n)` | **1.8.0** 八叉树变化检测：对比云相对基准云新占体素的点索引（dist 恒 0 占位；in_base 空云合法=全部新增，in_cmp 空点云 → -1；min_res<=0 → -3） |
 | `Point3DAlg_FreeSearchResult(idx, dist)` | 释放 tree 组（KNN/半径/八叉树三族）搜索两缓冲（NULL 安全，不复用 FreeBuffer） |
-| `Point3DAlg_MeasureCloud(&in, &other, method, params, n, vals, cap, &n)` | 度量 8 method（0=AABB[6] 1=OBB[15] 2=质心[3] 3=均值协方差[12] 4=点云距离[N] 5=平面度[3] 6=平面夹角[1] 7=平面交线[6]；6/7 由 params 传两面方程） |
+| `Point3DAlg_MeasureCloud(&in, &other, method, params, n, vals, cap, &n)` | 度量 10 method（0=AABB[6] 1=OBB[15] 2=质心[3] 3=均值协方差[12] 4=点云距离[N] 5=平面度[3] 6=平面夹角[1] 7=平面交线[6]；6/7 由 params 传两面方程；**1.12.0** 8=parallelism[3] 平行度 / 9=perpendicularity[3] 垂直度——params=[a,b,c,d,threshold]（基准面 4 值 + 拟合阈值 1 值 = 5 值时必填），in=待评曲面点云，vals=[角度偏差(deg)（平行度取锐角 [0,90]，垂直度取 |90−θ|）,待评面对自身拟合面残差峰峰值 pv,内点数]；不判超差（无公差输入通道）） |
 | `Point3DAlg_MeasureCircleRoundness(&in, fit, thr, vals, cap, &n)` | **1.5.0 GD&T** 圆度（vals[9]=roundness+圆心3+法向3+r；口径 = 圆周局内点径向偏差绝对值峰峰值） |
 | `Point3DAlg_MeasureCylinderForm(&in, fit, thr, vals, cap, &n)` | **1.5.0 GD&T** 圆柱度（vals[8]=form+轴点3+轴向3+r；PCL 仅 RANSAC，fit 忽略） |
 | `Point3DAlg_MeasurePositionDeviation(&measured, params, n, vals, cap, &n)` | **1.5.0 GD&T** 位置度偏差表（params=[match_radius, x0,y0,...] 理论孔位；vals=4T [dx,dy,dist,idx]×T，idx=-1 未配对） |
@@ -173,12 +178,12 @@ Point3DAlg_BumpReport(cloud, params, entries, &stats);
 reader.StitchQuality(0.02, quality);
 
 // 配准（手动粗调 + 精配准，变换 4×4 行主序 float[16]）
-Point3DAlg_RegistRun(session, src, dst, params, &step);   // 策略 1~6
+Point3DAlg_RegistRun(session, src, dst, params, &step);   // 策略 1~10
 ```
 
 全部纯函数、确定性（无 RANSAC 随机性，量测可复现）；拟合结果统一有限性校验（NaN 判失败不静默输出）。
 
-## ComUI 节点（33 个，全量速查见 docs/接口文档.md §9 与 scripts/_coverage_matrix.md；下表仅早期节点 + 本批新增）
+## ComUI 节点（34 个，全量速查见 docs/接口文档.md §9 与 docs/_coverage_matrix.md；下表仅早期节点 + 本批新增）
 
 | 节点 id | 功能 | 输出 |
 |---|---|---|
@@ -197,16 +202,21 @@ Point3DAlg_RegistRun(session, src, dst, params, &step);   // 策略 1~6
 
 ## 测试与验证
 
-| 入口 | 内容 | ctest |
+**当前回归口径**：仓库没有任何 CMake 测试目标（`src/`、`example/` 均无 `enable_testing()`/`add_test`），
+即 ctest 为 0 项。回归 = 直接运行 `output/` 下的自检 exe，按末行 `0 failed` / `失败 0 项` 判定。
+
+| 入口 | 内容 | 现状 |
 |---|---|---|
-| `Point3DAlg_RegistTest` | 配准 26 check | ✅ |
-| `Point3DAlg_DomeFitTest` | 球顶拟合合成 30 check；带 PLY 参数 = moi_wafer 基准断言 | ✅（无参模式） |
-| `Point3DAlg_RegionPlaneTest` | 平面量测 19 check | ✅ |
-| `Point3DAlg_CloudDiffTest` | 高度差 31 check | ✅ |
-| `Point3DAlg_SickSynthTest` | SICK 拼接合成 40 check | ✅ |
-| `Point3DAlg_test` | 通用 C API（合成数据 A1~A13，恒跑：滤波/裁剪/变换/IO + 体素一致性 + 拟合/分割/搜索/度量 + 八叉树空间检索 A9b + 法线/特征/关键点 + 表面重建/MeshOp + HeightMap）+ SICK 真实数据端到端 + 深层句柄族 | ❌（B 部分依赖 Z: 数据，手动跑；数据缺失打印 SKIP） |
-| `scripts/_test_comui_*.py` ×10 | ctypes 模拟宿主端到端 | 手动 |
-| `scripts/_wafer_dome_baseline.py` | DomeFit Python 基准（数值对照） | 手动 |
+| `Point3DAlg_RegistTest` | 配准 10 策略 46 check（含策略 8/9 稳健 ICP 近初值 + 离群对比、策略 10 全局粗配准 + 越界守卫） | ✅ 已编入 CMake，`output/Point3DAlg_RegistTest.exe` 直跑 |
+| `example_core` / `example_image2d` / `example_point3d` | 通用/2D/3D C API 自检（31 / 38 / 124 check） | ✅ `output/` 直跑 |
+| `test3d_search` / `test3d_measure` / `test3d_feature` / `test3d_heightmap` | 搜索/度量/特征/HeightMap 自检（134 / 82 / 168 / 150 check） | ✅ `output/` 直跑 |
+| `Point3DAlg_DomeFitTest` | 球顶拟合合成自检；带 PLY 参数 = moi_wafer 基准断言 | ⚠️ 源码在，**未编入 CMake**（`tools/` 被 GLOB 排除） |
+| `Point3DAlg_RegionPlaneTest` | 平面量测 19 check | ⚠️ 同上 |
+| `Point3DAlg_CloudDiffTest` | 高度差 31 check | ⚠️ 同上 |
+| `Point3DAlg_CircleFitTest` | 圆/孔位量测 19 check | ⚠️ 同上 |
+| `Point3DAlg_ProfileTest` | 轮廓截面 22 check | ⚠️ 同上 |
+| `Point3DAlg_BumpReportTest` | bump 报表 28 check | ⚠️ 同上 |
+| `Point3DAlg_SickSynthTest` | SICK 拼接合成回归（自造 .dat，40 check） | ⚠️ 同上 |
 
 ## 已知局限与遗留
 
@@ -218,7 +228,7 @@ Point3DAlg_RegistRun(session, src, dst, params, &step);   // 策略 1~6
 - `ReconstructSurface` type 8（organizedFastMesh）**恒返回 -2**：SoA 点云容器表达不了有序点云（height 恒 1），保留枚举供宿主显式感知
 - `FitModel(circle3D)` 未暴露底层圆周残差 RMS（布局保持草案的 7 值），需要时可用 out_inliers 复算
 - **FitModel(torus) 为全自研实现**（PCL 1.9 无 SACMODEL_TORUS，1.4.0）：分布初值多候选（质心/PCA 最小特征方向/ρ-z 分布）→ LM 数值雅可比；fit 0/1 采样稳健层（随机超定子集 + 截断残差去偏 LM + 窄进宽出级联精化 t→2t→4t→8t）对均匀盒内随机外点实测（768 点合成环面、阈值 0.1、三种子）：**≤20% 全部恢复、30~40% 多数恢复（种子相关）、≥50% 不可靠**（伪吸引盆）；成簇薄片外点 20% 全部恢复。高外点场景建议先 filterStatisticalOutlier 预清理、阈值取噪声 σ 的 3~5 倍（过大的阈值会强化"包裹型巨环"伪吸引盆），fit 2=LMS 为确定性多候选 LM（候选按残差中值择优）**不抗外点**；轴方向符号不定（â 与 −â 同一模型）；**平面/低曲率点集会收敛到局部贴面的巨环（R≫点云跨度，R+r 管面局部近似平面）——返回成功但内点仅占少数，属合法局部最优，不视为错误**；局部小面片（弧段覆盖不足）上 PCA 轴向初值可能失效，属已知边界
-- **FilterCloud(voxel) 与 ComuiVoxel（voxel_downsample 节点）的数值口径**：语义一致（分格/每格质心），逐格质心差 ≤~1.7e-5——PCL 为 float32 顺序累加、ComuiVoxel 为 double 累加，mm 级 leaf 下 ≤20nm 工业无感；非 dyadic leaf 且坐标恰为 leaf 整数倍时分格可能不同（一致性脚本 scripts/_test_comui_voxel_consistency.py 可复查），建议优先 2 的幂 leaf
+- **FilterCloud(voxel) 与 ComuiVoxel（voxel_downsample 节点）的数值口径**：语义一致（分格/每格质心），逐格质心差 ≤~1.7e-5——PCL 为 float32 顺序累加、ComuiVoxel 为 double 累加，mm 级 leaf 下 ≤20nm 工业无感；非 dyadic leaf 且坐标恰为 leaf 整数倍时分格可能不同（一致性核对需 ComUI 侧脚本，本仓库未提供），建议优先 2 的幂 leaf
 - `DetectKeypoints(ISS3D)` 数据口径：ISS 显著性要求邻域散布矩阵最小特征值严格 > 0——**无噪声的精确解析曲面**（邻域严格共面，如理想圆柱单层邻域）e3 恒为 0 → 恒 0 关键点（-2）；真实扫描/带噪数据正常（测试用带 z 微噪声圆柱验证，合成无噪数据上定位到的口径坑已在 api.h 注明）
 - MeshOp 的法线/距离输出走独立 float 数组（`out_array`，FreeBuffer 释放）——Mesh 容器无顶点属性位，写回不可行
 - `ComuiVoxel` ↔ FilterCloud(voxel) 数值一致性已由测试 A6 段守卫（PCL 版 ↔ 参考实现）；ComUI 适配层侧的对账属 integration 侧遗留

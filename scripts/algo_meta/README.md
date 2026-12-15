@@ -48,7 +48,7 @@ Python 3.11+ 的 `-I` 隐含 `-P`，入口脚本显式把自身目录加入 `sys
 ## 一期降级策略（风险 K7）
 
 - dumpbin 不可用：M1/M2/M4 输出 SKIP，并说明需在构建机 VS Developer Prompt 下运行。探测顺序为 `PATH`、`vswhere`、VS 安装目录下的 `dumpbin.exe`。
-- DLL 未构建：M1/M2/M4 输出 SKIP。DLL 查找目录依次为环境变量 `ALGO_META_DLL_DIR`、`build/output/Release`、`build/output`、`build/output/Debug`、`bin`。
+- DLL 未构建：M1/M2/M4 输出 SKIP。DLL 查找目录依次为环境变量 `ALGO_META_DLL_DIR`、仓库根 `output/`、`output/Debug`、`build/output`、`bin`（CMake 的 `ALG_OUTPUT_DIR = ${ALG_REPO_ROOT}/output`）。
 - `Shapely2DCore` / `Shapely3DCore` 模块目录或其版本源缺失：M6 输出 SKIP。两模块现已落地（`src/CMakeLists.txt:248-249`），该分支仅作防御。
 - `src/AlgoTypes.h` 未纳入 HEAD：M9 输出 SKIP，把当前文件视为基线。文件被跟踪后按 `git diff HEAD` 判定。
 - M10 一期为 WARN，不阻塞 CI；G5 完成后 `config.M10_SEVERITY` 已设为 `error`（见 `config.py:98`），当前即阻塞 CI。
@@ -61,7 +61,7 @@ Python 3.11+ 的 `-I` 隐含 `-P`，入口脚本显式把自身目录加入 `sys
 需要 dumpbin 才能验证的项目：M1、M2、M4。准备方式：
 
 1. 用 VS Developer Prompt 启动终端，使 `dumpbin.exe` 进入 `PATH`；或安装 VS 的 VC 工具组件以便 `vswhere` 定位。
-2. 用同一 CMake 配置产出 DLL，放入 `build/output/Release`；若产物在其他目录，设置 `ALGO_META_DLL_DIR` 指向该目录。
+2. 用同一 CMake 配置产出 DLL（产物自动落在仓库根 `output/`）；若产物在其他目录，设置 `ALGO_META_DLL_DIR` 指向该目录。
 3. G4 完成后目录内需包含 `Shapely2DCore.dll` 与 `Shapely3DCore.dll`，否则 M4 仍为 SKIP。
 
 `make_delivery_checklist.py` 的 `ALG_DLLS`（`scripts/make_delivery_checklist.py:21-28`）现已列出 6 个 DLL：`CommonAlg.dll` / `Shapely2DCore.dll` / `Shapely3DCore.dll` / `Image2DAlg.dll` / `Point3DAlg.dll` / `BusinessAlg.dll`，与 §3.6 部署矩阵一致，M8 不再因 DLL 集合不一致报 FAIL。本校验器只做报告，不修改该文件；M8 的实物核对已纳入 `verify.cmd` 自动执行。

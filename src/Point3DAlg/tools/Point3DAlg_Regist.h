@@ -27,7 +27,7 @@
 extern "C" {
 #endif
 
-// ---------------- 配准策略（键盘 1..7 直接映射；int 取值 1..7） ----------------
+// ---------------- 配准策略（键盘 1..10 直接映射；int 取值 1..10） ----------------
 //
 // 策略清单：Point3DAlg_RegistRun 依据 session->strategy（或
 // Point3DAlg_RegistSetStrategy 的 strategy 入参）选择算法，取值必须是下表之一。
@@ -40,11 +40,15 @@ extern "C" {
 //  5 | POINT3DALG_REGIST_NDT           | 正态分布变换（NDT）         | 大初值偏差、密度不均；体素边长 = max(对应距离, 1.0) mm
 //  6 | POINT3DALG_REGIST_PCA           | PCA 主轴对齐                | 仅方向粗对齐，不保证精细配准
 //  7 | POINT3DALG_REGIST_MULTISCALE    | 多尺度（金字塔）ICP         | 大位移 + 精细收尾；三级体素 = 对应距离 × {2, 0.8, 0.3} mm
+//  8 | POINT3DALG_REGIST_ICP_ROBUST_HUBER | 稳健 ICP（Huber 核，1.11.0） | 离群点混合场景（软降权）；对应距离硬截断 = max_corr
+//  9 | POINT3DALG_REGIST_ICP_ROBUST_TUKEY | 稳健 ICP（Tukey 核，1.11.0） | 重离群场景（超核带宽对应点当轮剔除）
+// 10 | POINT3DALG_REGIST_GLOBAL_FEATURE | 全局特征配准（1.12.0）    | 无初值/大位姿未知；体素下采样→半径法线→FPFH→SAC-IA，
+//    |                                    |                             | 只求粗位姿，结果仍需 1/3/7 精修
 //
 // 说明：值 1/2/3/5/7 以 s->transform 为初值做迭代精配准，受
-// Point3DAlg_RegistParams 全部字段约束；值 4/6 为粗配准，结果仍需用值
-// 1/3/7 精修。表中"对应距离"= params.max_correspondence_dist（mm）。
-// 表外取值：RegistRun 返回 ALGO_ERR_PARAM；RegistStrategyName 写入 "Unknown"。
+// Point3DAlg_RegistParams 全部字段约束；值 4/6/10 为粗配准（不使用 s->transform
+// 初值），结果仍需用值 1/3/7 精修。表中"对应距离"= params.max_correspondence_dist
+// （mm）。表外取值：RegistRun 返回 ALGO_ERR_PARAM；RegistStrategyName 写入 "Unknown"。
 enum Point3DAlg_RegistStrategy {
     POINT3DALG_REGIST_ICP_P2P    = 1,
     POINT3DALG_REGIST_ICP_P2PL   = 2,
@@ -52,7 +56,10 @@ enum Point3DAlg_RegistStrategy {
     POINT3DALG_REGIST_FPFH_RANSAC= 4,
     POINT3DALG_REGIST_NDT        = 5,
     POINT3DALG_REGIST_PCA        = 6,
-    POINT3DALG_REGIST_MULTISCALE = 7
+    POINT3DALG_REGIST_MULTISCALE = 7,
+    POINT3DALG_REGIST_ICP_ROBUST_HUBER = 8,   /* 1.11.0：稳健 ICP（Huber 核）——离群混合场景 */
+    POINT3DALG_REGIST_ICP_ROBUST_TUKEY = 9,   /* 1.11.0：稳健 ICP（Tukey 核，硬降权重）——重离群场景 */
+    POINT3DALG_REGIST_GLOBAL_FEATURE   = 10   /* 1.12.0：全局特征配准（FPFH + SAC-IA 粗配准） */
 };
 
 // ---------------- POD 结构（C 兼容，无构造函数） ----------------
@@ -61,7 +68,7 @@ typedef struct Point3DAlg_RegistSession {
     float  transform[16];       /* 当前累积变换（源 → 目标），4x4 行主序 float[16]：
                                    元素 transform[row*4+col]；左上 3x3 为旋转（无量纲），
                                    transform[3]/[7]/[11] 为平移 X/Y/Z（mm） */
-    int    strategy;            /* 配准策略，取值 1..7（见上方策略清单表） */
+    int    strategy;            /* 配准策略，取值 1..10（见上方策略清单表） */
     int    iteration;           /* 已完成的配准步数（次）；由 RegistRun 递增 */
     double best_fitness;        /* 历史最优 fitness（0~1；-1 = 未评估） */
     double best_rmse;           /* 历史最优内点 RMSE（mm；-1 = 未评估） */
@@ -101,7 +108,7 @@ POINT3DALG_EXPORT int Point3DAlg_RegistParamsInit(Point3DAlg_RegistParams* out);
 // =====================================================================
 
 /* 策略名写入调用方缓冲（截断到 cap-1 字符，含结尾 NUL）。
- * [in]  strategy  策略值，取值 1..7（见上方策略清单表）；表外值写入 "Unknown"
+ * [in]  strategy  策略值，取值 1..10（见上方策略清单表）；表外值写入 "Unknown"
  * [out] buf       调用方提供的 char 缓冲，长度至少 cap 字节，接收 UTF-8 策略名
  * [in]  cap       buf 容量（字节数），必须 >0；不足时名字被截断
  * 返回：ALGO_OK=成功（含表外值，写 "Unknown"）；ALGO_ERR_NULL=buf 为 NULL 或 cap<=0。
@@ -153,7 +160,7 @@ POINT3DALG_EXPORT int Point3DAlg_RegistReset(const Point3DAlg_RegistSession* s,
 
 /* 切换策略（仅改写 out->next.strategy，其余字段沿用 s）。
  * [in]  s        当前会话（只读）
- * [in]  strategy 新策略，取值 1..7（见上方策略清单表）；表外值仍写入 out->next.strategy，
+ * [in]  strategy 新策略，取值 1..10（见上方策略清单表）；表外值仍写入 out->next.strategy，
  *                后续 RegistRun 会以 ALGO_ERR_PARAM 拒绝
  * [out] out      输出步骤
  * 返回：ALGO_OK=成功（含表外值）；ALGO_ERR_NULL=s 或 out 为 NULL；
@@ -162,7 +169,9 @@ POINT3DALG_EXPORT int Point3DAlg_RegistSetStrategy(const Point3DAlg_RegistSessio
                                                   int strategy,
                                                   Point3DAlg_RegistStep* out);
 
-/* 执行一次配准（以 s->transform 为初值）。source/target 只读。
+/* 执行一次配准（迭代类策略以 s->transform 为初值；strategy 4=FPFH+RANSAC /
+ * 6=PCA-主轴 / 10=GlobalFeature 属纯粗配准，**不读**该初值，由点云自身特征/
+ * 主轴估计初始位姿）。source/target 只读。
  * 功能：求"源点云 → 目标点云"的最优刚体变换，输出变换矩阵与配准质量指标；
  *   本函数**不产出变换后的点云**——需要变换后点云时，另调
  *   Point3DAlg_RegistApplyTransform(source, out->next.transform, &cloud)。
@@ -177,7 +186,7 @@ POINT3DALG_EXPORT int Point3DAlg_RegistSetStrategy(const Point3DAlg_RegistSessio
  *   out->message         结果描述（UTF-8，128 字节定长）
  *   内存：out 为调用方栈上结构体，本函数不 malloc；失败时 out->next 保持
  *   入参 s 的值、fitness/rmse 置 -1，调用方按返回码判别后再取用。
- * [in]  s       当前会话，提供初值 transform 与 strategy（1..7，见策略清单表）
+ * [in]  s       当前会话，提供初值 transform 与 strategy（1..10，见策略清单表）
  * [in]  source  源点云（待配准），xyz 为 float[count*3]，单位 mm，非空
  * [in]  target  目标点云（基准），xyz 为 float[count*3]，单位 mm，非空
  * [in]  params  配准参数（用 RegistParamsInit 取默认值后按需改写），非空

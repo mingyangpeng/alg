@@ -1,6 +1,6 @@
 # alg 算法库
 
-面向 ComUI 宿主的 C++ 算法库集合：几何/图像/点云原子算子 + 通用模块 + 业务层，通过统一 C ABI 对外提供接口；对外接口算子以 `@comui-node` 注释声明节点（约 105 个），供宿主侧据此生成节点描述（dotnet 反射或 native C++ DLL）。项目**不含 ComUI 集成层运行时代码**。
+面向 ComUI 宿主的 C++ 算法库集合：几何/图像/点云原子算子 + 通用模块 + 业务层，通过统一 C ABI 对外提供接口；对外接口算子以 `@comui-node` 注释声明节点（约 106 个），供宿主侧据此生成节点描述（dotnet 反射或 native C++ DLL）。项目**不含 ComUI 集成层运行时代码**。
 
 ## 分层架构
 
@@ -30,16 +30,16 @@ cmake --build build --config Release
 
 
 :: 4. 产物位置
-::    build/output/Release/
+::    output/（仓库根；Debug 在 output/Debug/）
 ```
 
-本机已具备 MSVC 14.44 工具链与 `dumpbin`。最近一次全量验证：6 个 DLL 编译成功、ctest 20/20 PASS、AlgoMeta M1–M10 10/10 PASS（0 SKIP）。验收入口为 `scripts\verify_build_machine\verify.cmd`（需设置 `ALGO_VERIFY_VCVARS64` 指向 `vcvars64.bat`）。
+本机已具备 MSVC 14.44 工具链与 `dumpbin`。最近一次全量验证：6 个 DLL 编译成功、`output/` 下 9 个回归 exe 共 821 断言全过、AlgoMeta PASS=8 / SKIP=2 / FAIL=0（设置 `ALGO_META_DLL_DIR` 指向 `output/`）。验收入口为 `scripts\verify_build_machine\verify.cmd`（需设置 `ALGO_VERIFY_VCVARS64` 指向 `vcvars64.bat`）。
 
-模块级测试 20 项：MathCore_test、MathOptim_test、CommonAlg_test、Shapely2DCore_test、Shapely3DCore_test、Image2DAlg_test、Image2DAlg_CalibTest、Point3DAlg_RegistTest、Point3DAlg_DomeFitTest、Point3DAlg_RegionPlaneTest、Point3DAlg_CloudDiffTest、Point3DAlg_CircleFitTest、Point3DAlg_ProfileTest、Point3DAlg_BumpReportTest、Point3DAlg_SickSynthTest、BusinessAlg_test。
-集成回归测试 4 项：abi_contract_test、g5_plane_fit_regression、g5_selfdev_fit_regression、a4_heightmap_guard_test。
-（另有 Point3DAlg_RegistTool 配准工具、Shapely3DCore_bench 基准程序与 Point3DAlg_test（依赖 Z: 盘扫描数据，缺数据自动 SKIP）不注册 ctest；旧 `src/ShapelyAlg/` 源码保留但不构建。）
+**回归口径**：仓库不调用 `enable_testing()`/`add_test`，`src/` 下唯一编进 CMake 的测试目标是 `Point3DAlg_RegistTest`（模块自测的其余 `*Test.cpp` 源码在，但不编入构建）。
+回归 = 直接运行 `output/` 下的 9 个 exe，按末行 `0 failed` / `失败 0 项` 判定：example_core 31 / example_image2d 38 / example_point3d 124 / example_business 48 / test3d_feature 168 / test3d_heightmap 150 / test3d_measure 82 / test3d_search 134 / Point3DAlg_RegistTest 46。
+（另有 `Point3DAlg_RegistTool` 配准交互工具，需 PCLVisualizer 人工观察，不计入断言；旧 `src/ShapelyAlg/` 源码保留但不构建。）
 
-开发环境（VS Code）：.vscode/（launch.json 调试各测试 exe + tasks.json 构建任务）为本地可选配置，已被 .gitignore 忽略不入库；未配置时按上方命令行构建与 ctest 即可。
+开发环境（VS Code）：.vscode/（launch.json 调试各测试 exe + tasks.json 构建任务）为本地可选配置，已被 .gitignore 忽略不入库；未配置时按上方命令行构建后直跑 `output/` 下 exe 即可。
 
 ## 文档索引
 
@@ -51,8 +51,8 @@ cmake --build build --config Release
 | src/Shapely3DCore/README.md | 3D Core 文档（PCL 点云原子算子 API 详解） |
 | src/ShapelyAlg/README.md | 旧聚合库历史文档，源码保留但不构建，不作当前接口依据 |
 | src/Image2DAlg/README.md | 通用 2D 模块文档（100 个通用算子、通道语义、错误码） |
-| src/Point3DAlg/tools/README.md | 点云配准/球顶拟合工具（RegistTest/RegistTool/DomeFit）使用与 26 项 check |
-| docs/HOST_VERIFY.md | 宿主真机联调清单（6 节点最小联调步骤、ABI v1 已知限制） |
+| src/Point3DAlg/tools/README.md | 点云配准/球顶拟合工具（RegistTest/RegistTool/DomeFit）使用与 46 项 check |
+| docs/HOST_VERIFY.md | 宿主真机联调清单（7 节点最小联调步骤、ABI v1 已知限制） |
 | docs/THIRD_PARTY_OPS.md | 第三方宿主接入规范（dotnet 反射 / native C ABI） |
 | docs/接口文档.md | 全部对外接口的功能/参数/返回/原理/使用；§9 为 `@comui-node` 标注生成的节点清单 |
 | docs/架构设计.md | 目标架构唯一设计源（五层架构、依赖规则、部署矩阵） |
@@ -62,12 +62,12 @@ cmake --build build --config Release
 | docs/SHAPELY_API_STATUS.md | Shapely API 状态记录 |
 | docs/SHAPELY_ROADMAP.md | Shapely 路线图 |
 
-## 交付物（build/output/Release/）
+## 交付物（仓库根 output/）
 
 - **6 个算法 DLL**：CommonAlg.dll、Shapely2DCore.dll、Shapely3DCore.dll、Image2DAlg.dll、Point3DAlg.dll、BusinessAlg.dll（完整清单见 scripts/make_delivery_checklist.py:21-28；档位组合见 docs/架构设计.md §3.6）
-- **对外接口算子上的 `@comui-node` 标注（约 105 个）**（image2d 70 + point3d 34 + business 2，随算子迭代持续增长；节点清单由算子注释生成，见 docs/接口文档.md §9；逐接口功能/参数见 docs/接口文档.md）
-- **20 个注册 ctest 的测试/验证 exe**（模块级 16 + 集成回归 4）：MathCore_test、MathOptim_test、CommonAlg_test、Shapely2DCore_test、Shapely3DCore_test、Image2DAlg_test、Image2DAlg_CalibTest、Point3DAlg_RegistTest、Point3DAlg_DomeFitTest、Point3DAlg_RegionPlaneTest、Point3DAlg_CloudDiffTest、Point3DAlg_CircleFitTest、Point3DAlg_ProfileTest、Point3DAlg_BumpReportTest、Point3DAlg_SickSynthTest、BusinessAlg_test、abi_contract_test、g5_plane_fit_regression、g5_selfdev_fit_regression、a4_heightmap_guard_test。另有 Point3DAlg_test（依赖 Z: 扫描数据，不注册 ctest）、Point3DAlg_RegistTool（配准工具）、Shapely3DCore_bench（基准程序）不注册 ctest。
+- **对外接口算子上的 `@comui-node` 标注（约 106 个）**（image2d 70 + point3d 34 + business 2，随算子迭代持续增长；节点清单由算子注释生成，见 docs/接口文档.md §9；逐接口功能/参数见 docs/接口文档.md）
+- **9 个回归自检 exe（821 断言）**：example_core 31 / example_image2d 38 / example_point3d 124 / example_business 48 / test3d_feature 168 / test3d_heightmap 150 / test3d_measure 82 / test3d_search 134 / Point3DAlg_RegistTest 46。另有 `Point3DAlg_RegistTool`（配准交互工具，需人工观察，不计断言）。全部 exe 平铺在 `output/`，与运行时 DLL 同目录直跑。
 - **第三方运行时**：opencv_world440、OpenNI2、geos、pcl_*.dll（Release 20 个；生产 DLL 实际导入其中 12 个子模块——common/io/filters/features/kdtree/octree/recognition/registration/sample_consensus/search/segmentation/surface，visualization 仅 Point3DAlg_RegistTool 可视化工具用）、vcomp140.dll（PCL 侧 `/openmp`）+ libomp140.x86_64.dll（Shapely3DCore 的 CloudProcessorMesh.cpp 采用 `/openmp:llvm`）+ concrt140.dll（OpenCV 硬导入）等，均由 CMake 按 Release/Debug 分目录自动拷贝
 
-交付前核对：`python -I scripts/make_delivery_checklist.py` 生成 markdown 交付清单并自动核对必备项（6 个算法 DLL / 全量 node.json / pcl 20 个，缺失即告警），退出码 0=齐全 / 1=缺失 / 2=目录不存在。清单核对已纳入 `verify.cmd` 自动执行。
-一键只读验证：`scripts\verify_image2d.cmd` 与 `scripts\verify_point3d.cmd`（测试 exe / dumpbin 导出与依赖 / ctest / GetVersion 五源一致性 / 交付清单逐项核对）。scripts/ 下另存临时探针与链路脚本（`_wafer_*.py`、`_analyze_wafer.py`、`_test_comui_*.py` 等，`_` 前缀不入文档索引）。
+交付前核对：`python -I scripts/make_delivery_checklist.py` 生成 markdown 交付清单并自动核对必备项（6 个算法 DLL / pcl 20 个，缺失即告警；node.json 已不再交付，见输出「节点声明」段），退出码 0=齐全 / 1=缺失 / 2=目录不存在。清单核对已纳入 `verify.cmd` 自动执行。
+一键只读验证：`scripts\verify_image2d.cmd` 与 `scripts\verify_point3d.cmd`（产物 / dumpbin 导出与依赖 / 交付清单 / GetVersion 五源一致性；测试 exe 与 ctest 段固定 SKIP。只读不改产物）。scripts/ 下只有常驻核查脚本（`check_version_sync.py`、`make_delivery_checklist.py`、`static_build_audit.py`、`algo_meta/`、`verify_build_machine/` 与三条 `.cmd`）。

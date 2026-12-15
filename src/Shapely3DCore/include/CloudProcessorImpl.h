@@ -204,6 +204,113 @@ public:
     /// [in] resolution  格网分辨率（>0）
     static int filterGridMinimum(const CloudConstPtr& src, double resolution, CloudPtr& out);
 
+    // ---- 1.10.0 批次：FilterCloud method 14~18 / SegmentCloud method 8 /
+    //      ExtractCloud method 5 的 PCL 直调（Q16；返回码口径与 method 11~13
+    //      相同：ALGO_OK / ALGO_ERR_NULL / ALGO_ERR_EMPTY / ALGO_ERR_PARAM）----
+
+    /// 局部最高点（PCL LocalMaximum）：半径邻域内 z 严格最大的点保留，
+    /// 其余剔除（凸起顶点预筛，配合 DomeFit 前置减点）。
+    /// [in] radius  邻域半径（>0，与坐标同单位）
+    static int filterLocalMaximum(const CloudConstPtr& src, double radius, CloudPtr& out);
+
+    /// 视锥裁剪（PCL FrustumCulling）：按相机位姿与 FOV 剔除视锥外点。
+    /// [in] pose        4x4 行主序相机位姿（相机 → 世界）
+    /// [in] hfov/vfov   水平/垂直视场角（度，0<hfov<=360、0<vfov<=180）
+    /// [in] near_d/far_d 近/远平面距离（0 <= near < far）
+    /// [in] keep_inside true = 保留视锥内（默认），false = 反选
+    static int filterFrustumCulling(const CloudConstPtr& src, const double pose[16],
+                                    double hfov, double vfov, double near_d, double far_d,
+                                    bool keep_inside, CloudPtr& out);
+
+    /// 任意多面体裁剪（PCL CropHull）：闭合多面体（凸或凹）内/外的点。
+    /// [in] vertices      多面体顶点（x,y,z 三元组序列）
+    /// [in] faces         顶点索引三角面（3F 个，每面 3 个顶点索引；越界 → ALGO_ERR_PARAM）
+    /// [in] keep_inside   true = 保留多面体内（默认），false = 反选盒外
+    static int filterCropHull(const CloudConstPtr& src,
+                              const std::vector<Point3d>& vertices,
+                              const std::vector<int>& faces,
+                              bool keep_inside, CloudPtr& out);
+
+    /// 模型离群剔除（PCL ModelOutlierRemoval）：按给定 SAC 模型系数保留
+    /// 距离阈值内的点（质检返修：已知模型把工艺偏差点剔掉）。
+    /// [in] sac_model  pcl::SacModel 枚举值（0..18，越界 → ALGO_ERR_PARAM）
+    /// [in] coeffs     模型系数（长度须匹配模型，逐模型见 PCL model_types；
+    ///                  平面 4、球 4、圆柱 7、圆 3D 7、圆锥 7、线 6、stick 6）
+    /// [in] threshold  距离阈值（>0）
+    static int filterModelOutlierRemoval(const CloudConstPtr& src, int sac_model,
+                                         const std::vector<double>& coeffs,
+                                         double threshold, CloudPtr& out);
+
+    /// 快速双边滤波（PCL FastBilateralFilter）：保边平滑（有序点云专用，
+    /// 输入按"1 列 × N 行"伪有序化呈递——与 filterMedianFilter 同先例）。
+    /// [in] sigma_s  空间核带宽（>0，与坐标同单位；几何近邻权重）
+    /// [in] sigma_r  值域核带宽（>0，与 z 同单位；高度相似权重）
+    static int filterFastBilateral(const CloudConstPtr& src, double sigma_s, double sigma_r,
+                                   CloudPtr& out);
+
+    /// 阴影点去除（PCL ShadowPoints）：剔除激光入射方向被近邻遮挡的伪影点。
+    /// 内部 KNN(k=10) 自动估计法线（ReconstructSurface 先例——SoA 容器无法
+    /// 传法线），法线 NaN 的点直接剔除。
+    /// [in] threshold  阈值（>0，与坐标同单位；PCL shadow 语义）
+    /// [in] k          法线估计近邻数（>=3）
+    static int filterShadowPoints(const CloudConstPtr& src, double threshold, int k,
+                                  CloudPtr& out);
+
+    /// 体素遮挡感知降采样（PCL VoxelGridOcclusionEstimation）：体素化后
+    /// 剔除被前景遮挡的自由空间体素，输出过滤后的体素点云。
+    /// [in] leaf_size  体素边长（>0）
+    static int filterVoxelOcclusion(const CloudConstPtr& src, double leaf_size, CloudPtr& out);
+
+    // ---- 1.11.0 批次：FilterCloud method 21~22 / SegmentCloud method 9 /
+    //      ExtractCloud method 6（边界提取）；返回码口径同 1.10.0 批次----
+
+    /// 点云形态学（PCL applyMorphologicalOperator）：XY 分格对 z 维做
+    /// 开/闭/膨胀/腐蚀（背景抑制/载台剥离，PMF 底层基元）。
+    /// [in] op  0=open 1=close 2=dilate 3=erode（PCL MORPH_* 顺序）
+    /// [in] resolution  格窗边长（>0，与坐标同单位）
+    static int filterMorphological(const CloudConstPtr& src, int op, double resolution,
+                                   CloudPtr& out);
+
+    /// 任意 SAC 模型投影（PCL ProjectInliers）：把全部点投影到给定模型
+    /// （平面/球/圆柱/线等，与 filterModelOutlierRemoval 同布局先例——
+    /// 仅开放免法线模型，系数个数须精确匹配，PCL 长度不符路径段错误）。
+    /// [in] sac_model  模型枚举（同 filterModelOutlierRemoval 的开放集）
+    /// [in] coeffs     模型系数（长度 = 模型 model_size_）
+    static int filterProjectModel(const CloudConstPtr& src, int sac_model,
+                                  const std::vector<double>& coeffs, CloudPtr& out);
+
+    /// 边界点提取（PCL BoundaryEstimation）：角度准则逐点判定表面边界
+    /// （工件轮廓/孔边）。法线内部 KNN 自动估计（ShadowPoints 同先例），
+    /// 半径搜索无邻居的点非边界。
+    /// [in] radius        邻域半径（>0，与坐标同单位）
+    /// [in] angle_deg     角度阈值（度，(0,180]，PCL 默认 90）
+    /// [out] out_indices 边界点索引（升序；空 = 无边界点 → ALGO_ERR_EMPTY）
+    static int extractBoundaryPoints(const CloudConstPtr& src, double radius, double angle_deg,
+                                     std::vector<int>& out_indices);
+
+    /// Otsu 高度自动分割（自研，直方图类间方差最大化）：按 z 直方图求自动
+    /// 阈值把点分成上下两层（锡膏/叠层/工件-载具分离免手调阈值）。
+    /// [in] bins  直方图格数（>=2，<=1024）
+    /// [out] out_above/out_below  阈值以上/以下的两个子云（允许空段语义同
+    ///      SegmentCloud method 0：调用方兜底）
+    /// [out] out_threshold  求得的 z 阈值（与坐标同单位）
+    static int segmentOtsuHeight(const CloudConstPtr& src, int bins, CloudPtr& out_above,
+                                 CloudPtr& out_below, double& out_threshold);
+
+    /// 双云差异分割（PCL SegmentDifferences）：保留 source 中与 target
+    /// 最近邻距离 > 阈值的点（AOI"与金标准比对找差异区"）。
+    /// [in] threshold  距离阈值（>0，PCL 语义为平方距离阈值，内部一致换算）
+    static int segmentDifferences(const CloudConstPtr& source, const CloudConstPtr& target,
+                                  double threshold, CloudPtr& out);
+
+    /// 多边形棱柱提取（PCL ExtractPolygonalPrismData）：底面多边形（顶点
+    /// 序列，XY 面）+ 高度带 [z_min, z_max] 内的点提取（台面上工件）。
+    /// [in] polygon_xy  棱柱底面多边形顶点 XY（>=3 点，顺序任意闭合）
+    /// [in] z_min/z_max 高度带（z_max > z_min，相对底面平面高度）
+    static int extractPolygonalPrism(const CloudConstPtr& src,
+                                     const std::vector<Point2d>& polygon_xy,
+                                     double z_min, double z_max, CloudPtr& out);
+
     // ---------------- extract：点云提取 ----------------
 
     /// 按索引提取子点云（常用于提取拟合/分割后的局内点）。
@@ -406,6 +513,22 @@ public:
     static int fitEllipsoidRansac(const CloudConstPtr& src, double threshold,
                                   std::vector<float>& out_coeffs,
                                   std::vector<int>& out_inliers);
+
+    /// 一般二次曲面拟合（1.12.0；FitModel method 12）。与 fitEllipsoidRansac 共用
+    /// 内核（9 点最小样本二次方程 SVD 零空间 + Sampson 评分），但**不做椭球合法性
+    /// 判定**——椭球/双曲面/抛物面/圆柱/圆锥/平面都属二次曲面族，均为合法输出。
+    /// 参数：threshold 为 Sampson 一阶近似距离阈值（与坐标同单位，>0）。
+    /// [out] out_coeffs [a,b,c,f,g,h,p,q,r,d]（‖θ‖=1），对应
+    ///       a·x²+b·y²+c·z²+2f·yz+2g·zx+2h·xy+2p·x+2q·y+2r·z+d = 0
+    ///       （系数含 2 的约定；二次型矩阵 M=[[a,h,g],[h,b,f],[g,f,c]]、
+    ///        线性半向量 pv=[p,q,r]、中心 = −M⁻¹·pv（M 非奇异时））。
+    ///       θ 与 −θ 表示同一曲面，符号不稳定，比较时需容忍整体翻转。
+    /// [out] out_inliers 内点索引（映射回原始 src 行号）
+    /// 返回：ALGO_OK 成功；ALGO_ERR_EMPTY = threshold<=0（内点恒空）/ 剔除非有限点
+    ///       后不足 9 点 / 全部候选退化（梯度恒零）/ 精化后内点不足 9。
+    static int fitQuadricSurface(const CloudConstPtr& src, double threshold,
+                                 std::vector<float>& out_coeffs,
+                                 std::vector<int>& out_inliers);
 
     /// 拟合球体。
     /// [out] out_center  球心 [x,y,z]
@@ -727,6 +850,24 @@ public:
                                     const std::vector<int>& iters,
                                     double max_dist_factor, float out_transform[16],
                                     const float* init_transform = nullptr);
+
+    /// 稳健 ICP（1.11.0 新增，Open3D robust kernel ICP 口径）：点到点 ICP +
+    /// 逐迭代自适应对应剔除——按 Huber / Tukey 稳健核对当轮对应距离做软
+    /// 加权，权重低于阈值的对应点剔除后再进 SVD 求解（自研实现：PCL 1.15.1
+    /// 无 ICP 稳健核直挂件，ia_ransac 的 ErrorFunctor 只服务 SAC-IA）。
+    /// 迭代内流程：KNN 对应 → 距离排序 → 中位距离 × median_factor 截断 →
+    /// Huber/Tukey 权重 → 剔除权重 < inlier_min_ratio×最小权重 的点对 →
+    /// SVD 刚体求解 → 更新。max_iteration=0 时内部取 60。
+    /// [in] kernel          0=Huber（δ=median_factor×中位距离）
+    ///                      1=Tukey（c=median_factor×中位距离，软降权+剔除）
+    /// [in] median_factor   中位距离倍数（截断/核带宽；<=0 取 3.0）
+    /// [in] init_transform  初始变换（可为 nullptr = 单位阵，行主序 4x4）
+    /// 返回：false = 输入无效 / 变换含非有限值 / 未收敛（内点 < 6）。
+    static bool registICPRobust(const CloudConstPtr& source, const CloudConstPtr& target,
+                                double max_dist, int kernel, double median_factor,
+                                float out_transform[16],
+                                const float* init_transform = nullptr,
+                                int max_iteration = 0);
 
     // ---------------- tree：空间索引与近邻搜索 ----------------
 

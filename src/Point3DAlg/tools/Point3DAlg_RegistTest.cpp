@@ -1,5 +1,5 @@
 // Point3DAlg_RegistTest.cpp —— 配准算法层验证（无 UI，控制台）。
-// 用内置演示数据（L 形底板 + 双凸台 + 已知真值变换）验证 6 种策略。
+// 用内置演示数据（L 形底板 + 双凸台 + 已知真值变换）验证 10 种策略。
 
 #include "Point3DAlg_Regist.h"
 
@@ -316,9 +316,9 @@ int main()
         }
     }
 
-    // ---- 7 种策略 ----
+    // ---- 10 种策略 ----
     std::printf("\n-- 各策略（单位阵初值）--\n");
-    for (int k = 1; k <= 7; ++k) {
+    for (int k = 1; k <= 10; ++k) {
         Point3DAlg_RegistSession s;
         Point3DAlg_RegistSessionInit(&s);
         s = RegistSetStrategy(s, k).next;
@@ -405,6 +405,112 @@ int main()
         std::printf("  大初值: 单级 err=%.4f fitness=%.4f | 金字塔 err=%.4f fitness=%.4f\n",
                     err1, st1.fitness, err7, st7.fitness);
         check(st7.fitness > 0.0 && err7 < err1, "大初值下金字塔优于单级 ICP");
+    }
+
+    // ---- 策略 10 全局特征配准（FPFH + SAC-IA）：无初值粗配准 ----
+    std::printf("\n-- 全局特征配准（策略 10）--\n");
+    {
+        // 语义：不读 s->transform 初值，纯全局粗配准；结果交给 1/3/7 精修。
+        // 演示云的两个凸台是唯一特征（L 形底板 90 度旋转对称），故只要求
+        // 「给出可用位姿」且「不沿用错初值」，绝对精度交给上面的 PCA 精配准用例。
+        Point3DAlg_RegistSession s;
+        Point3DAlg_RegistSessionInit(&s);
+        RegistTranslate(s, 50.0, -40.0, 30.0);   // 故意塞大错初值
+        s = RegistSetStrategy(s, POINT3DALG_REGIST_GLOBAL_FEATURE).next;
+        Point3DAlg_RegistStep st = RegistRun(s, src, dst, params);
+        const double err = (st.fitness >= 0.0) ? MaxDiff(st.next.transform, truth) : -1.0;
+        std::printf("  [10] %-18s fitness=%7.4f rmse=%8.4f err=%.4f\n",
+                    RegistStrategyName(POINT3DALG_REGIST_GLOBAL_FEATURE),
+                    st.fitness, st.inlier_rmse, err);
+        check(st.fitness > 0.0, "全局特征配准给出可用粗位姿");
+        // 纯全局：结果与塞入的 50/-40/30 平移无关（粗配准残差本就大于精配准阈值）
+        check(std::fabs(st.next.transform[3]) < 20.0f &&
+              std::fabs(st.next.transform[7]) < 20.0f &&
+              std::fabs(st.next.transform[11]) < 20.0f,
+              "全局特征配准不沿用 s->transform 初值");
+
+        // 越界守卫：SetStrategy 只记值，RegistRun 的 default 分支必须拒绝 11
+        Point3DAlg_RegistSession bad;
+        Point3DAlg_RegistSessionInit(&bad);
+        bad.strategy = 11;
+        Point3DAlg_RegistStep badStep0; memset(&badStep0, 0, sizeof(badStep0));
+        const int rcNull = Point3DAlg_RegistRun(&bad, nullptr, nullptr, nullptr, &badStep0);
+        check(rcNull == ALGO_ERR_NULL, "空指针入参被拒（ALGO_ERR_NULL）");
+        Point3DAlg_PointCloud csrc = ToCCloud(src), cdst = ToCCloud(dst);
+        Point3DAlg_RegistStep badStep; memset(&badStep, 0, sizeof(badStep));
+        const int rcBad = Point3DAlg_RegistRun(&bad, &csrc, &cdst, &params, &badStep);
+        FreeCCloud(csrc); FreeCCloud(cdst);
+        check(rcBad == ALGO_ERR_PARAM, "策略号 11 越界被拒（ALGO_ERR_PARAM）");
+        check(std::fabs(badStep.next.transform[3]) < 1e-6f, "越界失败不写回变换");
+        check(std::strcmp(RegistStrategyName(11), "Unknown") == 0, "策略 11 名称为 Unknown");
+    }
+
+    // ---- 策略 8/9 稳健 ICP：干净数据恢复真值 + 离群场景对比单级 ICP ----
+    std::printf("\n-- 稳健 ICP（Huber/Tukey）--\n");
+    {
+        // 近初值（稳健 ICP 的实际用法：粗配准之后的精配准）——真值 + 0.4mm/0.8° 扰动
+        float delta[16];
+        MakeTruth(delta, 0.8, 0.4, -0.2, 0.1);
+        float Tn[16];
+        for (int r = 0; r < 4; ++r)
+            for (int cc = 0; cc < 4; ++cc) {
+                double v = 0.0;
+                for (int k = 0; k < 4; ++k)
+                    v += (double)delta[r * 4 + k] * (double)truth[k * 4 + cc];
+                Tn[r * 4 + cc] = (float)v;
+            }
+        Point3DAlg_RegistSession sn;
+        Point3DAlg_RegistSessionInit(&sn);
+        std::memcpy(sn.transform, Tn, sizeof(Tn));
+
+        // 判据：演示数据是规则格点云，任何 ICP 都会把点吸附到格点，残留约半格距
+        // （单级 ICP 自身 err≈0.357），故稳健核只要求「不劣于单级 ICP」，
+        // 绝对精度由 PCA 用例与离群场景对比承担。
+        double errP2P = 1e9;
+        for (int k : { POINT3DALG_REGIST_ICP_P2P, POINT3DALG_REGIST_ICP_ROBUST_HUBER,
+                       POINT3DALG_REGIST_ICP_ROBUST_TUKEY }) {
+            Point3DAlg_RegistSession s = RegistSetStrategy(sn, k).next;
+            Point3DAlg_RegistStep st = RegistRun(s, src, dst, params);
+            const double err = (st.fitness >= 0.0) ? MaxDiff(st.next.transform, truth) : 1e9;
+            std::printf("  近初值 [%d] %-18s fitness=%7.4f err=%.5f\n",
+                        k, RegistStrategyName(k), st.fitness, err);
+            if (k == POINT3DALG_REGIST_ICP_P2P)
+                errP2P = err;
+            if (k == POINT3DALG_REGIST_ICP_ROBUST_HUBER)
+                check(st.fitness > 0.0 && err <= errP2P + 0.05, "Huber 近初值不劣于单级 ICP");
+            if (k == POINT3DALG_REGIST_ICP_ROBUST_TUKEY)
+                check(st.fitness > 0.0 && err <= errP2P + 0.05, "Tukey 近初值不劣于单级 ICP");
+        }
+        // 单位阵初值：稳健 ICP 与单级 ICP 同一档（平面主导的演示云 XY 不可观测，
+        // 单级 ICP 自身就锁不到真值，稳健核不应因此更差）
+        for (int k : { POINT3DALG_REGIST_ICP_ROBUST_HUBER, POINT3DALG_REGIST_ICP_ROBUST_TUKEY }) {
+            Point3DAlg_RegistSession s;
+            Point3DAlg_RegistSessionInit(&s);
+            s = RegistSetStrategy(s, k).next;
+            Point3DAlg_RegistStep st = RegistRun(s, src, dst, params);
+            const double err = (st.fitness >= 0.0) ? MaxDiff(st.next.transform, truth) : 1e9;
+            std::printf("  单位阵 [%d] %-18s fitness=%7.4f err=%.4f\n",
+                        k, RegistStrategyName(k), st.fitness, err);
+            check(st.fitness > 0.0, "稳健 ICP 不返回垃圾结果");
+        }
+
+        // 离群场景：目标云混入 5% 远离真值的野点——同一起点下 Tukey 核应比单级 ICP 更稳
+        {
+            CloudXYZ::Ptr outlier(new CloudXYZ(*dst));
+            std::srand(42u);
+            const size_t nOut = outlier->size() / 20;   // 5%
+            for (size_t i = 0; i < nOut && i < outlier->size(); ++i)
+                (*outlier)[i].z += 20.0f;   // z 方向野点（远离任何真值对应）
+            Point3DAlg_RegistSession s1 = RegistSetStrategy(sn, POINT3DALG_REGIST_ICP_P2P).next;
+            Point3DAlg_RegistSession s9 = RegistSetStrategy(sn, POINT3DALG_REGIST_ICP_ROBUST_TUKEY).next;
+            Point3DAlg_RegistStep st1 = RegistRun(s1, src, outlier, params);
+            Point3DAlg_RegistStep st9 = RegistRun(s9, src, outlier, params);
+            const double e1 = (st1.fitness >= 0.0) ? MaxDiff(st1.next.transform, truth) : 1e9;
+            const double e9 = (st9.fitness >= 0.0) ? MaxDiff(st9.next.transform, truth) : 1e9;
+            std::printf("  5%% 离群(近初值): 单级 err=%.4f | Tukey err=%.4f\n", e1, e9);
+            check(st9.fitness > 0.0 && e9 <= e1 + 0.05,
+                  "离群场景 Tukey 稳健核不劣于单级 ICP");
+        }
     }
 
     std::printf("\n%s（失败 %d 项）\n", g_fail == 0 ? "全部测试通过" : "存在失败", g_fail);

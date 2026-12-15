@@ -3,7 +3,7 @@
 面向**第三方算法厂商**：把自有算法 DLL 接入 ComUI 的「算子库」，成为算法流水线里可拖拽、可连线的节点。
 通用插件开发说明见 [PLUGIN_DEV.md](PLUGIN_DEV.md)；本文只讲算子库交付物（DLL + `*.node.json`）的完整规则，两篇互链、互补。
 
-> **本仓库（alg）口径**：alg 侧**不含 ComUI 集成层运行时代码**、不含 `integration/` 目录，也不交付 `*.node.json` 文件；对外接口算子以 `@comui-node` 注释标注节点（约 105 个，唯一事实源，清单见 [接口文档.md §9](接口文档.md)）。本文描述的 `*.node.json` 是**宿主侧（ComUI 仓库）的节点声明格式**，由宿主根据算子标注生成/消费，供第三方厂商理解宿主契约。alg 侧只交付算法 DLL，构建产物在 `build/output/Release/`。
+> **本仓库（alg）口径**：alg 侧**不含 ComUI 集成层运行时代码**、不含 `integration/` 目录，也不交付 `*.node.json` 文件；对外接口算子以 `@comui-node` 注释标注节点（约 106 个，唯一事实源，清单见 [接口文档.md §9](接口文档.md)）。本文描述的 `*.node.json` 是**宿主侧（ComUI 仓库）的节点声明格式**，由宿主根据算子标注生成/消费，供第三方厂商理解宿主契约。alg 侧只交付算法 DLL，构建产物在仓库根 `output/`（Release 平铺、Debug 在 `output/Debug/`）。
 
 > **本文所有行为均以宿主实现为准**（文档与实现逐条核对过）：
 > - `src/Plugins/ComUI.Plugin.NodeGraph/Operators/NodeJsonRegistry.cs` —— JSON 声明解析、反射绑定、输出取值

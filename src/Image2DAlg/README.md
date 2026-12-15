@@ -1,19 +1,19 @@
 # Image2DAlg —— 通用 2D 模块
 
-`src/Image2DAlg` 是面向 ComUI 宿主的通用 2D 算法库：图像读取、通用处理、测量/缺陷检测，以及标定接口类（`Image2DAlg_Calib`）。当前版本 **2.8.0**（100 个通用算子：处理 29 + 特征 17 + 测量 44 + 跟踪配准立体 5 + 标定 5——2.7.0 新增标定域分组，2.8.0 新增稳健拟合 3 算子入测量组（均 C API only）；另有 Init / ReadImage / GetVersion / Free* 等生命周期与释放接口）。2.5.0 新增对位/拼接流水线：批量相位配准 / 偏移重采样 / 掩膜复核 / 拼接融合 / 模板复合对位。2.6.0 新增频域缺陷检测与匹配链路强化：幅度谱显示 / 陷波滤波去周期纹理（频域 2 个，入处理组——同 WarpPolar/OffsetRemap 归属先例，不另设频域分组）；FLANN 大集合匹配 / 双向互为最近匹配 / 全仿射估计（匹配 3 个，入特征组——Descriptors/OrbMatch 容器接口，v1 节点无法持有，C API only）。2.7.0 新增标定域 5 算子：手眼标定 HandEyeCalib（AX=XB，5 方法直传 cv 枚举）/ 3D→2D 投影 ProjectPoints / 图像点去畸变 UndistortImagePoints / 去畸变映射表 UndistortRectifyMap（out_map1+out_map2 双必填，对接 Remap）/ 重投影误差统计 CalibReprojectionStats——多位姿/多维数组输入 ABI v1 节点无法承载，全部 C API only，节点化需 ABI v2。2.8.0 新增稳健拟合变体 3 算子：FitLineRobust 稳健直线拟合（cv::fitLine distType/param 全透传——M-estimator 稳健距离族 1~7，DIST_USER 不支持）/ FitEllipseAMS / FitEllipseDirect 椭圆拟合变体（cv::fitEllipseAMS / cv::fitEllipseDirect 透传——近似均方 / 偏心修正直接法，对噪声/离群比标准 fitEllipse 更稳）——3 接口为点集容器接口（xy 扁平数组），当前 C API only；点集拟合接口已有节点先例（FitCircle / FitCircleEx / FitCircleRobust / FitLine 均已节点化，见 `integration/comui/image2d_fit_circle_ex.node.json` 等），后续可循 fit_circle_ex 先例（ComUI 适配层 cloud 入参包装）节点化，本批节点数不变。
+`src/Image2DAlg` 是面向 ComUI 宿主的通用 2D 算法库：图像读取、通用处理、测量/缺陷检测，以及标定接口类（`Image2DAlg_Calib`）。当前版本 **2.8.1**（100 个通用算子：处理 29 + 特征 17 + 测量 44 + 跟踪配准立体 5 + 标定 5——2.7.0 新增标定域分组，2.8.0 新增稳健拟合 3 算子入测量组（均 C API only）；另有 Init / ReadImage / GetVersion / Free* 等生命周期与释放接口）。2.5.0 新增对位/拼接流水线：批量相位配准 / 偏移重采样 / 掩膜复核 / 拼接融合 / 模板复合对位。2.6.0 新增频域缺陷检测与匹配链路强化：幅度谱显示 / 陷波滤波去周期纹理（频域 2 个，入处理组——同 WarpPolar/OffsetRemap 归属先例，不另设频域分组）；FLANN 大集合匹配 / 双向互为最近匹配 / 全仿射估计（匹配 3 个，入特征组——Descriptors/OrbMatch 容器接口，v1 节点无法持有，C API only）。2.7.0 新增标定域 5 算子：手眼标定 HandEyeCalib（AX=XB，5 方法直传 cv 枚举）/ 3D→2D 投影 ProjectPoints / 图像点去畸变 UndistortImagePoints / 去畸变映射表 UndistortRectifyMap（out_map1+out_map2 双必填，对接 Remap）/ 重投影误差统计 CalibReprojectionStats——多位姿/多维数组输入 ABI v1 节点无法承载，全部 C API only，节点化需 ABI v2。2.8.0 新增稳健拟合变体 3 算子：FitLineRobust 稳健直线拟合（cv::fitLine distType/param 全透传——M-estimator 稳健距离族 1~7，DIST_USER 不支持）/ FitEllipseAMS / FitEllipseDirect 椭圆拟合变体（cv::fitEllipseAMS / cv::fitEllipseDirect 透传——近似均方 / 偏心修正直接法，对噪声/离群比标准 fitEllipse 更稳）——3 接口为点集容器接口（xy 扁平数组），当前 C API only；点集拟合接口已有节点先例（FitCircle / FitCircleEx / FitCircleRobust / FitLine 均已节点化，见 `integration/comui/image2d_fit_circle_ex.node.json` 等），后续可循 fit_circle_ex 先例（ComUI 适配层 cloud 入参包装）节点化，本批节点数不变。
 
 ## 定位与依赖
 
-本模块是 `ShapelyAlg::ImageProcessor` 的**上层**：所有图像算子复用 ImageProcessor 实现，本层只负责参数语义（通道/尺寸/模式）、C 容器与 `cv::Mat` 转换、测量结果结构组装。
+本模块是 `shapely::ImageProcessor`（`Shapely2DCore` L2）的**上层**：所有图像算子复用 ImageProcessor 实现，本层只负责参数语义（通道/尺寸/模式）、C 容器与 `cv::Mat` 转换、测量结果结构组装。（G4 拆分后基础库为 `Shapely2DCore` / `Shapely3DCore` 两个模块，本模块只依赖 2D Core。）
 
 ```
 Image2DAlg.dll
- ├─ ShapelyAlg.dll  (ImageProcessor：滤波/阈值/形态学/边缘/轮廓/匹配)
+ ├─ Shapely2DCore.dll  (ImageProcessor：滤波/阈值/形态学/边缘/轮廓/匹配；GEOS 几何)
  ├─ CommonAlg.dll   (标定持久化等)
  └─ opencv_world440.dll
 ```
 
-交付时按现有 `build/output/Release` 整目录平铺即可（`ShapelyAlg.dll` 已在交付清单内）。
+构建产物统一落在仓库根 `output/`（CMake 把 RUNTIME_OUTPUT_DIRECTORY 指向 `${ALG_REPO_ROOT}/output`，Release 平铺、Debug 在 `output/Debug/`，**不是** `build/output/Release`）。交付时整目录平铺即可；本模块运行期依赖 `Shapely2DCore.dll`、`CommonAlg.dll`、`geos.dll`/`geos_c.dll`、`opencv_world440.dll`（**零 PCL 依赖**——2D Core 不带 PCL）。
 
 ## 文件结构
 
@@ -23,10 +23,10 @@ Image2DAlg.dll
 | `Image2DAlg_api.cpp` | 版本/Init/Cleanup/FreeImage/ReadImage |
 | `Image2DAlg_Ops.cpp` | 通用处理与测量算子（复用 ImageProcessor） |
 | `Image2DAlg_Calib.h/.cpp` | 标定接口类（单目/双目/鱼眼 Mei、立体校正），C++ API |
-| `Image2DAlg_test.cpp` | C ABI 测试入口（ctest 第 3 项） |
-| `Image2DAlg_CalibTest.cpp` | 标定模拟数据验证（2026-11-20 起 add_test 注册 ctest，ctest 第 13 项） |
+| `Image2DAlg_test.cpp` | C ABI 测试入口（含 `main()`；CMake 用 `_test.cpp` 过滤规则**排除在主 DLL 外**，当前构建矩阵不生成该 exe） |
+| `Image2DAlg_CalibTest.cpp` | 标定模拟数据验证（含 `main()`；同样被 `_CalibTest.cpp` 过滤规则排除在 DLL 外，当前未注册 ctest） |
 
-ComUI 适配层在 `integration/comui/Image2DAlg_comui.cpp`，节点声明在 `integration/comui/image2d_*.node.json`。
+本仓库**不含 ComUI 集成层运行时代码**（`integration/` 目录已移除）：节点声明以 `@comui-node` 标注块内嵌在 `include/Image2DAlg_api.h` 各算子注释里，node.json 由宿主侧部署流程从标注生成。
 
 ## 通道语义
 
@@ -203,9 +203,10 @@ ComUI 适配层在 `integration/comui/Image2DAlg_comui.cpp`，节点声明在 `i
 ## 构建与测试
 
 ```bat
-cmake -S . -B build -G "Visual Studio 17 2022"
-cmake --build build --config Release --target Image2DAlg Image2DAlg_test
-ctest --test-dir build -C Release -R Image2DAlg_test --output-on-failure
+rem 仓库根目录执行（构建产物落 output/）
+cmake --build build --config Release
 ```
 
-测试工作目录为 `build/output/Release`（与运行时 DLL 同目录），临时 png 跑完自清理。
+仓库根 CMake **未调用 `enable_testing()`**，`ctest` 注册 0 项。回归方式是直接运行 `output/` 下的可执行文件，2D 侧为 `example_image2d.exe`（38 断言）；一次性静态校验可跑 `scripts\verify_image2d.cmd`（产物/导出/依赖/版本同步）。
+
+`example_image2d.exe` 需在 `output/` 目录下运行（与运行时 DLL 同目录），临时 png 跑完自清理。

@@ -1,5 +1,5 @@
 // [P3 桥接] HeightMapAdapter：HeightMap → cv::Mat 灰度图（跨维桥接，内部不导出）。
-// 来源：src/ShapelyAlg/ShapelyAlg.h:192-239（G5 迁入；旧实现保留一个发布周期后删）。
+// 来源：旧聚合库 ShapelyAlg 的 HeightMapAdapter（G5 迁入本目录；旧源码保留但不构建，待删）。
 // 3D 链去 OpenCV 属二期决策 12-3；一期 Point3DAlg 允许 OpenCV（架构 §5.6 / §3.6）。
 // 实现为头文件内联函数：Shapely3DCore_test.exe 直接 include 同一份实现，
 // 不经 DLL 边界，也不让 Core 测试反向链接 Point3DAlg.dll（R8 依赖方向）。

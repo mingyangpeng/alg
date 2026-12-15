@@ -16,7 +16,9 @@ ARCH_DOC = DOCS_DIR / "架构设计.md"
 API_DOC = DOCS_DIR / "接口文档.md"
 VERSION_CHECKER = ROOT / "scripts" / "check_version_sync.py"
 DELIVERY_CHECKER = ROOT / "scripts" / "make_delivery_checklist.py"
-RELEASE_DIR = ROOT / "build" / "output" / "Release"
+# src/CMakeLists.txt: ALG_OUTPUT_DIR = ${ALG_REPO_ROOT}/output
+#   => Release 平铺在 <仓库>/output，Debug 在 <仓库>/output/Debug。
+RELEASE_DIR = ROOT / "output"
 
 # 宿主边界 DLL（R1）：Image2DAlg / Point3DAlg / BusinessAlg。
 HOST_BOUNDARY_DLLS = ("Image2DAlg.dll", "Point3DAlg.dll", "BusinessAlg.dll")

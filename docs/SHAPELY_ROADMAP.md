@@ -1,6 +1,6 @@
 # ShapelyAlg 开发路线图（2026-11-10 盘点，2026-11-11 P1 完成）
 
-> **当前状态说明**：本文为历史规划存档（原 `dispatch/SHAPELY_ROADMAP.md`，现已移入 `docs/`）。文中关于 `integration/` 目录、node.json 部署、固定节点数与旧第三方库目录名的描述均为**当时状态**；当前项目不含 ComUI 集成层运行时代码，对外接口算子以 `@comui-node` 注释标注节点（约 105 个），第三方库目录为 `third/`。当前架构以 `docs/架构设计.md` 为准。
+> **当前状态说明**：本文为历史规划存档（原 `dispatch/SHAPELY_ROADMAP.md`，现已移入 `docs/`）。文中关于 `integration/` 目录、node.json 部署、固定节点数与旧第三方库目录名的描述均为**当时状态**；当前项目不含 ComUI 集成层运行时代码，对外接口算子以 `@comui-node` 注释标注节点（约 106 个），第三方库目录为 `third/`。当前架构以 `docs/架构设计.md` 为准。
 
 > **状态（2026-11-22 盘点）**：本路线图已由 `docs/SHAPELY_API_STATUS.md`（接口清单与
 > 完成状态，逐批更新）与 `待开发接口.md`（C API/节点级未完成清单）接管维护，本文保留作

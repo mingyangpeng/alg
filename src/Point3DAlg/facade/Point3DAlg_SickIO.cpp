@@ -29,7 +29,7 @@
 
 const char* Point3DAlg_GetVersion(void)
 {
-    return "1.8.0";
+    return "1.12.0";
 }
 
 /* ABI 握手与同构建矩阵核对（§3.4）：返回常量，静态字符串无需释放。 */

@@ -279,6 +279,128 @@ int main()
     }
 
     // ---------------------------------------------------------------------
+    // 7b. FitModel method=12：一般二次曲面（1.12.0）
+    // 单位球面 x²+y²+z²=4 采样（纬度环 × 经度），期望 θ ∝ [1,1,1,0,0,0,0,0,0,−4]
+    // ---------------------------------------------------------------------
+    std::vector<float> sphereStorage;
+    std::vector<Pt> spherePts;
+    {
+        const double kPi = 3.14159265358979323846;
+        const double R = 2.0;
+        for (int iLat = 1; iLat <= 5; ++iLat) {
+            const double phi = kPi * iLat / 6.0;   // 避开两极（极点重复点秩亏）
+            for (int iLon = 0; iLon < 12; ++iLon) {
+                const double lam = 2.0 * kPi * iLon / 12.0;
+                spherePts.push_back({R * std::sin(phi) * std::cos(lam),
+                                     R * std::sin(phi) * std::sin(lam),
+                                     R * std::cos(phi)});
+            }
+        }
+    }
+    const Point3DAlg_PointCloud sphereCloud = makeCloud(sphereStorage, spherePts);
+    {
+        double qcoeffs[10] = {0};
+        int need = 0;
+        int* qInliers = nullptr;
+        int qInlierCount = 0;
+        const int probeRc = Point3DAlg_FitModel(&sphereCloud, 12, 0, 0.05,
+                                               nullptr, 0, nullptr, &need);
+        ALG_CHECK(probeRc == -3 && need == 10,
+                  "FitModel method=12 两段式首段回填系数长度 10");
+
+        const int rc = Point3DAlg_FitModel(&sphereCloud, 12, 0, 0.05,
+                                           qcoeffs, 10, &qInliers, &qInlierCount);
+        ALG_CHECK(rc == 0, "FitModel method=12 二次曲面拟合返回 0");
+        ALG_CHECK(qInlierCount == sphereCloud.count,
+                  "FitModel method=12 全部球面点为内点");
+        // θ 与 −θ 同一曲面：逐项按绝对值比对归一化系数
+        // 期望 θ ∝ [1,1,1,0,0,0,0,0,0,−4]，‖·‖ = sqrt(19)
+        const double expected[10] = {1, 1, 1, 0, 0, 0, 0, 0, 0, -4};
+        const double norm = std::sqrt(19.0);
+        bool coeffOk = true;
+        for (int i = 0; i < 10; ++i) {
+            if (std::fabs(std::fabs(qcoeffs[i]) - std::fabs(expected[i]) / norm) > 1e-2)
+                coeffOk = false;
+        }
+        ALG_CHECK(coeffOk, "FitModel method=12 归一化系数与球面期望一致");
+
+        // Sampson 一阶近似距离：球面点上应接近 0
+        double maxSampson = 0.0;
+        for (int i = 0; i < sphereCloud.count; ++i) {
+            const double x = sphereCloud.xyz[i * 3 + 0];
+            const double y = sphereCloud.xyz[i * 3 + 1];
+            const double z = sphereCloud.xyz[i * 3 + 2];
+            const double a = qcoeffs[0], b = qcoeffs[1], c = qcoeffs[2];
+            const double f = qcoeffs[3], g = qcoeffs[4], h = qcoeffs[5];
+            const double p = qcoeffs[6], q = qcoeffs[7], r = qcoeffs[8];
+            const double d = qcoeffs[9];
+            const double F = a * x * x + b * y * y + c * z * z +
+                              2.0 * f * y * z + 2.0 * g * z * x + 2.0 * h * x * y +
+                              2.0 * p * x + 2.0 * q * y + 2.0 * r * z + d;
+            const double gx = 2.0 * (a * x + h * y + g * z + p);
+            const double gy = 2.0 * (h * x + b * y + f * z + q);
+            const double gz = 2.0 * (g * x + f * y + c * z + r);
+            const double gn = std::sqrt(gx * gx + gy * gy + gz * gz);
+            const double s = (gn > 1e-12) ? std::fabs(F) / gn : 1e9;
+            if (s > maxSampson)
+                maxSampson = s;
+        }
+        ALG_CHECK(maxSampson < kTol, "FitModel method=12 球面点 Sampson 距离小于 1e-3");
+        Point3DAlg_FreeBuffer(qInliers);
+
+        // 错误路径：method 越界（13）→ -3
+        double dummy[10] = {0};
+        int cnt = 0;
+        ALG_CHECK(Point3DAlg_FitModel(&planeCloud, 13, 0, 0.05, dummy, 10, nullptr, &cnt) == -3,
+                  "FitModel method=13 越界返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
+    // 7c. MeasureCloud method=8/9：平行度 / 垂直度（1.12.0）
+    // planeCloud 是 z=2 平面；基准面给 x=0（法向 X）→ 平行度偏差 90°；
+    // 基准面给 z=0（法向 Z）→ 平行度偏差 0°、垂直度偏差 90°
+    // ---------------------------------------------------------------------
+    {
+        double vals[8] = {0};
+        int vcount = 0;
+        double p8[] = {0.0, 0.0, 1.0, 0.0, 0.05};   // 基准 z=0 平面
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 8, p8, 5,
+                                          vals, 8, &vcount) == 0 &&
+                      vcount == 3,
+                  "MeasureCloud method=8 平行度返回 3 值");
+        ALG_CHECK(near(vals[0], 0.0), "MeasureCloud method=8 与 z=0 平行角度偏差为 0");
+        ALG_CHECK(vals[1] < kTol, "MeasureCloud method=8 残差峰峰值接近 0");
+
+        double p9[] = {1.0, 0.0, 0.0, 0.0, 0.05};   // 基准 x=0 平面
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 9, p9, 5,
+                                          vals, 8, &vcount) == 0 &&
+                      vcount == 3,
+                  "MeasureCloud method=9 垂直度返回 3 值");
+        ALG_CHECK(near(vals[0], 0.0), "MeasureCloud method=9 对 x=0 垂直度偏差为 0");
+
+        double p8x[] = {1.0, 0.0, 0.0, 0.0, 0.05};   // 基准 x=0，待评面 z=2 → 平行度 90°
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 8, p8x, 5,
+                                          vals, 8, &vcount) == 0,
+                  "MeasureCloud method=8 对 x=0 基准返回 0");
+        ALG_CHECK(near(vals[0], 90.0), "MeasureCloud method=8 对垂直基准角度偏差为 90°");
+
+        // 错误路径
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 8, p8, 4,
+                                          vals, 8, &vcount) == -3,
+                  "MeasureCloud method=8 param_count=4 返回 -3");
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 8, nullptr, 5,
+                                          vals, 8, &vcount) == -3,
+                  "MeasureCloud method=8 params=NULL 返回 -3");
+        double p8bad[] = {0.0, 0.0, 0.0, 0.0, 0.05};   // 法向零向量
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 8, p8bad, 5,
+                                          vals, 8, &vcount) == -3,
+                  "MeasureCloud method=8 法向零向量返回 -3");
+        ALG_CHECK(Point3DAlg_MeasureCloud(&planeCloud, nullptr, 10, nullptr, 0,
+                                          vals, 8, &vcount) == -3,
+                  "MeasureCloud method=10 越界返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
     // 8. PlaneResiduals：给定平面方程的有符号残差
     // ---------------------------------------------------------------------
     {
@@ -310,7 +432,7 @@ int main()
         const double params[] = {0.05};
         Point3DAlg_PointCloud* segments = nullptr;
         int segmentCount = 0;
-        const int rc = Point3DAlg_SegmentCloud(&planeCloud, 0, params, 1,
+        const int rc = Point3DAlg_SegmentCloud(&planeCloud, 0, nullptr, params, 1,
                                                &segments, &segmentCount);
         ALG_CHECK(rc == 0, "SegmentCloud method=0 主平面分割返回 0");
         ALG_CHECK(segmentCount == 2, "SegmentCloud 主平面分割恒输出 2 段");
@@ -320,6 +442,447 @@ int main()
         }
         Point3DAlg_FreeClouds(segments, segmentCount);
         segments = nullptr;
+    }
+
+    // ---------------------------------------------------------------------
+    // 10. FilterCloud 1.10.0 批次：method 14~20
+    // ---------------------------------------------------------------------
+
+    // 10a. method 14 localMaximum：XY 投影半径圆柱内 z 最大的点被剔除
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.0, 0.0, 1.0},   // 半径 0.5 内 z 最大 → 被剔除
+            {0.1, 0.1, 0.5},   // 同圆柱内较低点 → 保留
+            {5.0, 5.0, 2.0}    // 与 1.0 点 XY 距离 ~7 > 0.5（孤立）→ 保留
+        });
+        const double params[] = {0.5};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 14, params, 1, &out);
+        ALG_CHECK(rc == 0 && out.count == 2,
+                  "FilterCloud method=14 剔除圆柱内最高点后剩 2 点");
+        if (rc == 0 && out.count == 2) {
+            bool hasHigh = false;
+            bool hasLow = false;
+            for (int i = 0; i < out.count; ++i) {
+                const float z = out.xyz[(size_t)i * 3 + 2];
+                if (near(z, 1.0)) hasHigh = true;
+                if (near(z, 0.5)) hasLow = true;
+            }
+            ALG_CHECK(!hasHigh, "FilterCloud method=14 圆柱内 z 最大点被剔除");
+            ALG_CHECK(hasLow, "FilterCloud method=14 圆柱内较低点保留");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badRadius[] = {0.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 14, badRadius, 1, &out) == -3,
+                  "FilterCloud method=14 半径 0 返回 -3");
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 14, nullptr, 0, &out) == -3,
+                  "FilterCloud method=14 缺参数返回 -3");
+    }
+
+    // 10b. method 15 frustumCulling：X 前向视锥内点保留、外点剔除；反选与 FOV 越界
+    {
+        std::vector<float> storage;
+        // 位姿 = 单位阵：相机在原点、视线沿 +X（PCL X 前/Y 上/Z 右）
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {5.0, 0.0, 0.0},    // 正前方 → 视锥内
+            {-5.0, 0.0, 0.0},   // 相机背后 → 视锥外
+            {5.0, 0.0, 100.0},  // 远超 vfov → 视锥外
+            {50.0, 0.0, 0.0}    // 超出 far=10 → 视锥外
+        });
+        const double params[20] = {
+            1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,   // 单位位姿
+            60.0, 45.0, 0.0, 10.0                  // hfov/vfov/near/far
+        };
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 15, params, 20, &out);
+        ALG_CHECK(rc == 0 && out.count == 1, "FilterCloud method=15 视锥内仅保留正前方点");
+        if (rc == 0 && out.count == 1) {
+            ALG_CHECK(near(out.xyz[0], 5.0) && near(out.xyz[2], 0.0),
+                      "FilterCloud method=15 保留点为 (5,0,0)");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double paramsKeepOut[21] = {
+            1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+            60.0, 45.0, 0.0, 10.0, 0.0              // keep_inside=0 反选
+        };
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 15, paramsKeepOut, 21, &out) == 0 &&
+                  out.count == 3,
+                  "FilterCloud method=15 反选保留视锥外 3 点");
+        Point3DAlg_FreeCloud(&out);
+
+        const double badFov[20] = {
+            1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+            190.0, 45.0, 0.0, 10.0                  // hfov >= 180 → -3
+        };
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 15, badFov, 20, &out) == -3,
+                  "FilterCloud method=15 hfov>=180 返回 -3（PCL setter 抛异常先拦）");
+        const double badFar[20] = {
+            1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+            60.0, 45.0, 10.0, 5.0                   // far <= near → -3
+        };
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 15, badFar, 20, &out) == -3,
+                  "FilterCloud method=15 far<=near 返回 -3");
+    }
+
+    // 10c. method 16 cropHull：单位立方体内/外点 + 反选
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.5, 0.5, 0.5},    // 盒内
+            {1.5, 0.5, 0.5},    // 盒外
+            {0.5, 0.5, 1.5}     // 盒外
+        });
+        // 立方体 8 顶点 + 12 三角面（每面 2 个）
+        const double params[] = {
+            8.0, 12.0,
+            0,0,0, 1,0,0, 1,1,0, 0,1,0, 0,0,1, 1,0,1, 1,1,1, 0,1,1,
+            0,2,1, 0,1,3,  4,5,6, 4,6,7,  0,1,5, 0,5,4,  1,2,6, 1,6,5,
+            2,3,7, 2,7,6,  3,0,4, 3,4,7
+        };
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 16, params, 2 + 24 + 36, &out);
+        ALG_CHECK(rc == 0 && out.count == 1, "FilterCloud method=16 多面体裁剪保留盒内 1 点");
+        if (rc == 0 && out.count == 1) {
+            ALG_CHECK(near(out.xyz[0], 0.5) && near(out.xyz[1], 0.5) && near(out.xyz[2], 0.5),
+                      "FilterCloud method=16 保留点为 (0.5,0.5,0.5)");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        // 反选：保留盒外 2 点（params 尾部追加 keep_inside=0）
+        std::vector<double> paramsOut(params, params + 2 + 24 + 36);
+        paramsOut.push_back(0.0);
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 16, paramsOut.data(),
+                                         (int)paramsOut.size(), &out) == 0 &&
+                  out.count == 2,
+                  "FilterCloud method=16 反选保留盒外 2 点");
+        Point3DAlg_FreeCloud(&out);
+
+        std::vector<double> badFace(params, params + 2 + 24 + 36);
+        badFace[2 + 24] = 8.0;   // 面索引越界
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 16, badFace.data(),
+                                         (int)badFace.size(), &out) == -3,
+                  "FilterCloud method=16 面索引越界返回 -3");
+    }
+
+    // 10d. method 17 modelOutlierRemoval：z=0 平面模型，阈值内保留
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.0, 0.0, 0.0}, {1.0, 1.0, 0.0},   // 平面上（距离 0）
+            {2.0, 0.0, 0.4},                     // 距平面 0.4 < 0.5 → 保留
+            {3.0, 0.0, 2.0}                      // 距平面 2.0 > 0.5 → 剔除
+        });
+        // SACMODEL_PLANE(0)：a,b,c,d = 0,0,1,0；threshold=0.5
+        const double params[] = {0.0, 4.0, 0.0, 0.0, 1.0, 0.0, 0.5};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 17, params, 7, &out);
+        ALG_CHECK(rc == 0 && out.count == 3, "FilterCloud method=17 平面模型阈值内保留 3 点");
+        if (rc == 0 && out.count == 3) {
+            bool hasFar = false;
+            for (int i = 0; i < out.count; ++i)
+                if (near(out.xyz[(size_t)i * 3 + 2], 2.0)) hasFar = true;
+            ALG_CHECK(!hasFar, "FilterCloud method=17 阈值外点被剔除");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badModel[] = {19.0, 4.0, 0.0, 0.0, 1.0, 0.0, 0.5};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 17, badModel, 7, &out) == -3,
+                  "FilterCloud method=17 模型枚举越界返回 -3");
+        const double badLen[] = {0.0, 3.0, 0.0, 0.0, 1.0, 0.5};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 17, badLen, 6, &out) == -3,
+                  "FilterCloud method=17 参数数量与系数不符返回 -3");
+    }
+
+    // 10e. method 18 fastBilateral：平面点云平滑后坐标不变（保边平滑不动平面）
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.0, 0.0, 1.0}, {1.0, 0.0, 1.0}, {2.0, 0.0, 1.0},
+            {0.0, 1.0, 1.0}, {1.0, 1.0, 1.0}, {2.0, 1.0, 1.0}
+        });
+        const double params[] = {1.0, 0.5};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 18, params, 2, &out);
+        ALG_CHECK(rc == 0 && out.count == 6, "FilterCloud method=18 双边平滑返回 0 且点数不变");
+        if (rc == 0 && out.count == 6) {
+            bool samePlane = true;
+            for (int i = 0; i < out.count; ++i)
+                if (!near(out.xyz[(size_t)i * 3 + 0], in.xyz[(size_t)i * 3 + 0]) ||
+                    !near(out.xyz[(size_t)i * 3 + 1], in.xyz[(size_t)i * 3 + 1]) ||
+                    !near(out.xyz[(size_t)i * 3 + 2], 1.0)) {
+                    samePlane = false;
+                }
+            ALG_CHECK(samePlane, "FilterCloud method=18 常值平面平滑后坐标逐点不变");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badSigma[] = {1.0, 0.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 18, badSigma, 2, &out) == -3,
+                  "FilterCloud method=18 sigma_r=0 返回 -3");
+    }
+
+    // 10f. method 19 shadowPoints：PCL 口径 = 保留 |法线·点| >= threshold
+    // （世界系点积）。z=5 平面（法线 ±Z，|n·p|≈5）全保留；z=0 平面
+    // （|n·p|≈0 < 阈值）被剔——这是 ShadowPoints 的视向遮挡判定语义
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {-1.0, -1.0, 5.0}, {0.0, -1.0, 5.0}, {1.0, -1.0, 5.0},
+            {-1.0, 0.0, 5.0}, {0.0, 0.0, 5.0}, {1.0, 0.0, 5.0},
+            {-1.0, 1.0, 5.0}, {0.0, 1.0, 5.0}, {1.0, 1.0, 5.0}
+        });
+        const double params[] = {0.5, 3};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 19, params, 2, &out);
+        ALG_CHECK(rc == 0 && out.count == 9,
+                  "FilterCloud method=19 z=5 平面各点 |n·p|>=阈值 全保留");
+        Point3DAlg_FreeCloud(&out);
+
+        const double badK[] = {0.5, 2};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 19, badK, 2, &out) == -3,
+                  "FilterCloud method=19 k<3 返回 -3");
+        const double badThr[] = {0.0, 3};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 19, badThr, 2, &out) == -3,
+                  "FilterCloud method=19 阈值 0 返回 -3");
+    }
+
+    // 10g. method 20 voxelOcclusion：传感器在原点，只留各视线第一层表面点
+    {
+        std::vector<float> storage;
+        // x=3 与 x=7 各一块 3x3 板（leaf=1）：x=7 板在 x=3 板的视线后方 → 被剔
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {3.0, -1.0, -1.0}, {3.0, 0.0, -1.0}, {3.0, 1.0, -1.0},
+            {3.0, -1.0, 0.0}, {3.0, 0.0, 0.0}, {3.0, 1.0, 0.0},
+            {3.0, -1.0, 1.0}, {3.0, 0.0, 1.0}, {3.0, 1.0, 1.0},
+            {7.0, -1.0, -1.0}, {7.0, 0.0, -1.0}, {7.0, 1.0, -1.0},
+            {7.0, -1.0, 0.0}, {7.0, 0.0, 0.0}, {7.0, 1.0, 0.0},
+            {7.0, -1.0, 1.0}, {7.0, 0.0, 1.0}, {7.0, 1.0, 1.0}
+        });
+        const double params[] = {1.0};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 20, params, 1, &out);
+        ALG_CHECK(rc == 0 && out.count == 9,
+                  "FilterCloud method=20 仅保留第一层板 9 点");
+        if (rc == 0) {
+            bool hasBack = false;
+            for (int i = 0; i < out.count; ++i)
+                if (out.xyz[(size_t)i * 3] > 5.0) hasBack = true;
+            ALG_CHECK(!hasBack, "FilterCloud method=20 被前景遮挡的第二层板被剔除");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badLeaf[] = {0.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 20, badLeaf, 1, &out) == -3,
+                  "FilterCloud method=20 leaf=0 返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
+    // 11. ExtractCloud method=5：多边形棱柱提取（底面 z=0 + 高度带）
+    // ---------------------------------------------------------------------
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.5, 0.5, 1.0},    // XY 在多边形内、高度带内 → 提取
+            {0.5, 0.5, 3.0},    // XY 在内、高于 z_max → 剔除
+            {5.0, 5.0, 1.0}     // XY 在外 → 剔除
+        });
+        // 方形底面 (0..2)x(0..2) + 高度带 [0,2]
+        const double params[] = {0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 0.0, 2.0};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_ExtractCloud(&in, 5, nullptr, 0, params, 10, &out);
+        ALG_CHECK(rc == 0 && out.count == 1, "ExtractCloud method=5 棱柱内保留 1 点");
+        if (rc == 0 && out.count == 1) {
+            ALG_CHECK(near(out.xyz[0], 0.5) && near(out.xyz[1], 0.5) && near(out.xyz[2], 1.0),
+                      "ExtractCloud method=5 保留点为 (0.5,0.5,1.0)");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badBand[] = {0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0, 2.0, 0.0};
+        ALG_CHECK(Point3DAlg_ExtractCloud(&in, 5, nullptr, 0, badBand, 10, &out) == -3,
+                  "ExtractCloud method=5 z_min>=z_max 返回 -3");
+        const double badCount[] = {0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0};   // 缺 z_max
+        ALG_CHECK(Point3DAlg_ExtractCloud(&in, 5, nullptr, 0, badCount, 7, &out) == -3,
+                  "ExtractCloud method=5 参数数量 < 2V+2 返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
+    // 12. SegmentCloud method=8：双云差异分割（比基准云找差异区）
+    // ---------------------------------------------------------------------
+    {
+        std::vector<float> srcBuf;
+        const Point3DAlg_PointCloud src = makeCloud(srcBuf, std::vector<Pt>{
+            {0.0, 0.0, 0.0},    // 与基准重合 → 剔除
+            {1.0, 0.0, 0.0},    // 与基准重合 → 剔除
+            {5.0, 5.0, 5.0}     // 离基准远 → 差异点
+        });
+        std::vector<float> refBuf;
+        const Point3DAlg_PointCloud ref = makeCloud(refBuf, std::vector<Pt>{
+            {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}
+        });
+        const double params[] = {0.5};
+        Point3DAlg_PointCloud* segments = nullptr;
+        int segmentCount = 0;
+        const int rc = Point3DAlg_SegmentCloud(&src, 8, &ref, params, 1,
+                                               &segments, &segmentCount);
+        ALG_CHECK(rc == 0 && segmentCount == 1, "SegmentCloud method=8 差异分割返回 0 且 1 段");
+        if (rc == 0 && segmentCount == 1 && segments != nullptr) {
+            ALG_CHECK(segments[0].count == 1, "SegmentCloud method=8 差异段仅含离群点");
+            if (segments[0].count == 1) {
+                ALG_CHECK(near(segments[0].xyz[0], 5.0) && near(segments[0].xyz[2], 5.0),
+                          "SegmentCloud method=8 差异点为 (5,5,5)");
+            }
+        }
+        Point3DAlg_FreeClouds(segments, segmentCount);
+        segments = nullptr;
+
+        // other 缺失 → -1；无差异点 → -2
+        ALG_CHECK(Point3DAlg_SegmentCloud(&src, 8, nullptr, params, 1,
+                                          &segments, &segmentCount) == -1,
+                  "SegmentCloud method=8 缺基准云返回 -1");
+        ALG_CHECK(Point3DAlg_SegmentCloud(&ref, 8, &ref, params, 1,
+                                          &segments, &segmentCount) == -2,
+                  "SegmentCloud method=8 无差异点返回 -2");
+        const double badThr[] = {0.0};
+        ALG_CHECK(Point3DAlg_SegmentCloud(&src, 8, &ref, badThr, 1,
+                                          &segments, &segmentCount) == -3,
+                  "SegmentCloud method=8 阈值 0 返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
+    // 13. FilterCloud 1.11.0 批次：method 21~22
+    // ---------------------------------------------------------------------
+
+    // 13a. method 21 morphological：erode 取窗内 z 最小（台阶压平为低层）
+    {
+        std::vector<float> storage;
+        // XY 两格（0 与 2），每格两层高度；格窗 1.0 → 各点只看本格
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.0, 0.0, 5.0}, {0.1, 0.0, 5.1}, {0.0, 0.1, 4.9},   // 格 A：z≈5
+            {2.0, 0.0, 1.0}, {2.1, 0.0, 1.2}, {2.0, 0.1, 0.8}    // 格 B：z≈1
+        });
+        const double params[] = {3.0, 1.0};   // op=3 erode，resolution=1
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 21, params, 2, &out);
+        ALG_CHECK(rc == 0 && out.count == 6, "FilterCloud method=21 erode 返回 0 且点数不变");
+        if (rc == 0 && out.count == 6) {
+            bool allLow = true;
+            for (int i = 0; i < out.count; ++i) {
+                const float x = out.xyz[(size_t)i * 3];
+                const float z = out.xyz[(size_t)i * 3 + 2];
+                if (x < 1.0f && z > 4.95f) allLow = false;   // 格 A 全被压到窗内最小
+                if (x > 1.0f && z > 1.25f) allLow = false;   // 格 B 全被压到窗内最小
+            }
+            ALG_CHECK(allLow, "FilterCloud method=21 erode 各格 z 压到窗内最小值");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badOp[] = {4.0, 1.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 21, badOp, 2, &out) == -3,
+                  "FilterCloud method=21 op=4 返回 -3");
+        const double badRes[] = {0.0, 0.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 21, badRes, 2, &out) == -3,
+                  "FilterCloud method=21 resolution=0 返回 -3");
+    }
+
+    // 13b. method 22 projectModel：全部点投影到 z=0 平面
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}
+        });
+        // SACMODEL_PLANE(0)：a,b,c,d = 0,0,1,0
+        const double params[] = {0.0, 4.0, 0.0, 0.0, 1.0, 0.0};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_FilterCloud(&in, 22, params, 6, &out);
+        ALG_CHECK(rc == 0 && out.count == 2, "FilterCloud method=22 平面投影返回 0 且点数不变");
+        if (rc == 0 && out.count == 2) {
+            bool okXY = true;
+            for (int i = 0; i < out.count; ++i) {
+                if (!near(out.xyz[(size_t)i * 3 + 0], in.xyz[(size_t)i * 3 + 0]) ||
+                    !near(out.xyz[(size_t)i * 3 + 1], in.xyz[(size_t)i * 3 + 1]) ||
+                    !near(out.xyz[(size_t)i * 3 + 2], 0.0)) {
+                    okXY = false;
+                }
+            }
+            ALG_CHECK(okXY, "FilterCloud method=22 投影点 XY 不变、z=0");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badModel[] = {19.0, 4.0, 0.0, 0.0, 1.0, 0.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 22, badModel, 6, &out) == -3,
+                  "FilterCloud method=22 模型枚举越界返回 -3");
+        const double badLen[] = {0.0, 3.0, 0.0, 0.0, 1.0};
+        ALG_CHECK(Point3DAlg_FilterCloud(&in, 22, badLen, 5, &out) == -3,
+                  "FilterCloud method=22 系数个数不符返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
+    // 14. ExtractCloud method=6：边界点提取（外围 8 点选出、中心内点不选）
+    //     注：PCL BoundaryEstimation 对"半径内无邻居"的孤立点不置边界标记，
+    //     故本用例只用一张完整 3x3 网格（间距 1、搜索半径 1.5）验证内外之分。
+    // ---------------------------------------------------------------------
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, {2.0, 1.0, 0.0},
+            {0.0, 2.0, 0.0}, {1.0, 2.0, 0.0}, {2.0, 2.0, 0.0}
+        });
+        const double params[] = {1.5, 90.0};
+        Point3DAlg_PointCloud out = {0};
+        const int rc = Point3DAlg_ExtractCloud(&in, 6, nullptr, 0, params, 2, &out);
+        ALG_CHECK(rc == 0 && out.count == 8, "ExtractCloud method=6 边界提取恰好 8 个外圈点");
+        if (rc == 0) {
+            bool hasCenter = false;
+            for (int i = 0; i < out.count; ++i) {
+                if (near(out.xyz[(size_t)i * 3], 1.0) &&
+                    near(out.xyz[(size_t)i * 3 + 1], 1.0))
+                    hasCenter = true;
+            }
+            ALG_CHECK(!hasCenter, "ExtractCloud method=6 中心内点不算边界");
+        }
+        Point3DAlg_FreeCloud(&out);
+
+        const double badAng[] = {1.5, 0.0};
+        ALG_CHECK(Point3DAlg_ExtractCloud(&in, 6, nullptr, 0, badAng, 2, &out) == -3,
+                  "ExtractCloud method=6 角度 0 返回 -3");
+        const double badRad[] = {0.0, 90.0};
+        ALG_CHECK(Point3DAlg_ExtractCloud(&in, 6, nullptr, 0, badRad, 2, &out) == -3,
+                  "ExtractCloud method=6 半径 0 返回 -3");
+        const double badCnt[] = {1.5};
+        ALG_CHECK(Point3DAlg_ExtractCloud(&in, 6, nullptr, 0, badCnt, 1, &out) == -3,
+                  "ExtractCloud method=6 缺参数返回 -3");
+    }
+
+    // ---------------------------------------------------------------------
+    // 15. SegmentCloud method=9：Otsu 高度自动分割（双峰两层）
+    // ---------------------------------------------------------------------
+    {
+        std::vector<float> storage;
+        const Point3DAlg_PointCloud in = makeCloud(storage, std::vector<Pt>{
+            {0.0, 0.0, 1.0}, {1.0, 0.0, 1.1}, {0.0, 1.0, 0.9}, {1.0, 1.0, 1.0},
+            {0.0, 0.0, 5.0}, {1.0, 0.0, 5.1}, {0.0, 1.0, 4.9}, {1.0, 1.0, 5.0}
+        });
+        const double params[] = {16.0};
+        Point3DAlg_PointCloud* segments = nullptr;
+        int segmentCount = 0;
+        const int rc = Point3DAlg_SegmentCloud(&in, 9, nullptr, params, 1,
+                                               &segments, &segmentCount);
+        ALG_CHECK(rc == 0 && segmentCount == 2, "SegmentCloud method=9 Otsu 返回 0 且恒 2 段");
+        if (rc == 0 && segmentCount == 2 && segments != nullptr) {
+            ALG_CHECK(segments[0].count == 4, "SegmentCloud method=9 上层（z≈5）4 点");
+            ALG_CHECK(segments[1].count == 4, "SegmentCloud method=9 下层（z≈1）4 点");
+        }
+        Point3DAlg_FreeClouds(segments, segmentCount);
+        segments = nullptr;
+
+        const double badBins[] = {1.0};
+        ALG_CHECK(Point3DAlg_SegmentCloud(&in, 9, nullptr, badBins, 1,
+                                          &segments, &segmentCount) == -3,
+                  "SegmentCloud method=9 bins<2 返回 -3");
     }
 
     // ---------------------------------------------------------------------

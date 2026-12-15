@@ -36,6 +36,7 @@ set(ALG_EXAMPLE_INCLUDES
     ${ALG_SRC_ROOT}
     ${ALG_SRC_ROOT}/Image2DAlg/include
     ${ALG_SRC_ROOT}/Point3DAlg/include
+    ${ALG_SRC_ROOT}/BusinessAlg/include
     ${ALG_SRC_ROOT}/CommonAlg/include
     ${ALG_SRC_ROOT}/Shapely2DCore/include
     ${ALG_SRC_ROOT}/Shapely2DCore
@@ -59,6 +60,9 @@ endfunction()
 add_alg_example(example_core    core/core_example.cpp)
 add_alg_example(example_image2d image2d/image2d_example.cpp)
 add_alg_example(example_point3d point3d/point3d_example.cpp)
+
+# 业务层算子：区域缺陷率统计 + bump 高度 NG 判定（跨模块编排，全内存合成样本）
+add_alg_example(example_business business/business_example.cpp)
 
 # 3D 接口逐项自检：按功能分组，每组独立 exe，退出码 0 = 全通过。
 add_alg_example(test3d_search  test3d/search_example.cpp)

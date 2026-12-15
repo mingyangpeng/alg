@@ -6,7 +6,7 @@
 - **Shapely2DCore** - 2D 几何与图像原子算子（GEOS + OpenCV 必选，零 PCL）
 - **Shapely3DCore** - 3D 点云原子算子与组合（PCL 必选，零 GEOS）
 - **Image2DAlg** - 2D 宿主契约、标定、组合流水线、70 节点入口（依赖 Shapely2DCore）
-- **Point3DAlg** - 3D 宿主契约、SICK 接入、33 节点入口、tools（依赖 Shapely3DCore）
+- **Point3DAlg** - 3D 宿主契约、SICK 接入、34 节点入口、tools（依赖 Shapely3DCore）
 - **BusinessAlg** - 跨维业务编排、2 节点入口（唯一同时链接两个 Core 的模块）
 
 `MathCore`（header-only）与 `MathOptim`（静态库，无进程级可变状态）为内部实现，不产出 DLL、不导出 C ABI；`src/AlgoTypes.h` 是跨边界类型的唯一权威源。`src/ShapelyAlg/` 是旧聚合库源码目录，保留但不构建，稳定一个发布周期后删除；本文不把它作为当前依赖或部署口径。
@@ -76,9 +76,9 @@ CommonAlg.dll           # 通用基础模块（编码/配置/文件/日志）
 Shapely2DCore.dll       # 2D 几何与图像原子算子（GEOS + OpenCV）
 Shapely3DCore.dll       # 3D 点云原子算子与组合（PCL）
 Image2DAlg.dll          # 2D 宿主契约、标定、组合流水线、70 节点入口
-Point3DAlg.dll          # 3D 宿主契约、SICK 接入、33 节点入口、tools
+Point3DAlg.dll          # 3D 宿主契约、SICK 接入、34 节点入口、tools
 BusinessAlg.dll         # 跨维业务编排、2 节点入口
-*.node.json             # ComUI 节点声明（全量 105 个：image2d 70 / point3d 33 / business 2）
+（node.json 不是本仓库构建产物：节点声明唯一事实源是各 api.h 的 `@comui-node` 标注，全量 106 个：image2d 70 / point3d 34 / business 2，由 ComUI 侧生成器产出）
 ```
 档位组合：2D 档 = CommonAlg + Shapely2DCore + Image2DAlg；3D 档 = CommonAlg + Shapely3DCore + Point3DAlg；全量档 = 两档并集 + BusinessAlg。清单由 `scripts/make_delivery_checklist.py:21-28` 核对，已纳入 `scripts/verify_build_machine/verify.cmd` 自动执行。
 
@@ -100,7 +100,7 @@ BusinessAlg.dll         # 跨维业务编排、2 节点入口
 ├── vcomp140.dll                 # PCL 侧 /openmp 运行时（pcl_*.dll 与业务 DLL 硬导入）
 ├── libomp140.x86_64.dll         # Shapely3DCore 的 /openmp:llvm 运行时（硬导入）
 ├── concrt140.dll                # opencv_world440 硬导入（并发运行时）
-├── *.node.json                  # 算子声明（全量 105 个，ComUI 节点注册）
+├── *.node.json                  # 算子声明（全量 106 个；由 ComUI 侧按 api.h 标注生成，非本仓库产物）
 └── src/                         # 算子源码随包交付 (ComUI 编译期参考)
 ```
 
@@ -116,7 +116,7 @@ BusinessAlg.dll         # 跨维业务编排、2 节点入口
 >   目标机不会自带，必须随包；
 > - `concrt140.dll`：`opencv_world440.dll` 硬导入。
 >
-> `build/CMakeLists` 的 `collect_third_party_runtime_dlls` 已按配置自动拷贝上述全部运行时
+> `src/CMakeLists.txt` 的 `collect_third_party_runtime_dlls` 已按配置自动拷贝上述全部运行时
 > （Release → `output/`，Debug → `output/Debug/`，Debug 版为 `vcomp140d.dll` /
 > `libomp140d.x86_64.dll` / `concrt140d.dll`），并从 VS 安装目录按工具集版本号取最新一份。
 

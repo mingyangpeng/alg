@@ -13,7 +13,10 @@ for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 cd /d "%ROOT%"
 set "BUILDDIR=%~1"
 if "%BUILDDIR%"=="" set "BUILDDIR=build"
-set "OUT=%ROOT%\%BUILDDIR%\output\Release"
+rem Build artifacts land in <repo>\output: CMake sets RUNTIME_OUTPUT_DIRECTORY to
+rem ${CMAKE_SOURCE_DIR}/../output (repo root) for every config, so Debug AND Release
+rem both write there -- do not append output\Release.
+set "OUT=%ROOT%\output"
 set "TMPD=%TEMP%\verify_image2d"
 if not exist "%TMPD%" mkdir "%TMPD%" >nul 2>&1
 
@@ -28,7 +31,8 @@ echo ============================================================
 echo.
 echo [0] artifacts
 if exist "%OUT%\Image2DAlg.dll" (echo     OK   Image2DAlg.dll) else (echo     MISS Image2DAlg.dll & set "FAILED=1")
-if exist "%OUT%\ShapelyAlg.dll" (echo     OK   ShapelyAlg.dll) else (echo     MISS ShapelyAlg.dll & set "FAILED=1")
+if exist "%OUT%\Shapely2DCore.dll" (echo     OK   Shapely2DCore.dll) else (echo     MISS Shapely2DCore.dll & set "FAILED=1")
+if exist "%OUT%\CommonAlg.dll" (echo     OK   CommonAlg.dll) else (echo     MISS CommonAlg.dll & set "FAILED=1")
 
 rem ------------------------------------------------------------
 echo.
@@ -68,7 +72,11 @@ if errorlevel 1 if !TRY! LSS 3 (
     goto :dump_exports
 )
 set "MISSING="
-for %%s in (Image2DAlg_ToGray Image2DAlg_Gamma Image2DAlg_Threshold Image2DAlg_Blur Image2DAlg_Morphology Image2DAlg_Canny Image2DAlg_Resize Image2DAlg_Crop Image2DAlg_Rotate Image2DAlg_Enhance Image2DAlg_ConnectedComponents Image2DAlg_AnalyzeContours Image2DAlg_MatchTemplate Image2DAlg_FreeBlobs Image2DAlg_FreeContours Image2DAlg_FastFeatures Image2DAlg_ComputeDescriptors Image2DAlg_MatchFeatures Image2DAlg_EstimateAffinePartial Image2DAlg_FindHomography Image2DAlg_SolvePnP Image2DAlg_ComuiFeatureAlign) do (
+rem NOTE: Image2DAlg_ComuiFeatureAlign / Image2DAlg_ComuiEstimateTransform are
+rem @comui-node-only declarations (their node JSON carries "note": no
+rem independent C API, assembled by the business layer). They have no export,
+rem so they must NOT appear in this export list. ASCII-only file by design.
+for %%s in (Image2DAlg_ToGray Image2DAlg_Gamma Image2DAlg_Threshold Image2DAlg_Blur Image2DAlg_Morphology Image2DAlg_Canny Image2DAlg_Resize Image2DAlg_Crop Image2DAlg_Rotate Image2DAlg_Enhance Image2DAlg_ConnectedComponents Image2DAlg_AnalyzeContours Image2DAlg_MatchTemplate Image2DAlg_FreeBlobs Image2DAlg_FreeContours Image2DAlg_FastFeatures Image2DAlg_ComputeDescriptors Image2DAlg_MatchFeatures Image2DAlg_EstimateAffinePartial Image2DAlg_FindHomography Image2DAlg_SolvePnP) do (
     findstr /c:"%%s" "%TMPD%\exports.txt" >nul 2>&1
     if errorlevel 1 (set "MISSING=!MISSING! %%s") else (echo     OK   %%s)
 )
@@ -92,7 +100,7 @@ set /a TRY+=1
 "!DUMPBIN!" /nologo /dependents "%OUT%\Image2DAlg.dll" > "%TMPD%\dependents.txt" 2>&1
 for %%A in ("%TMPD%\dependents.txt") do set "DSZ=%%~zA"
 if "!DSZ!"=="0" if !TRY! LSS 3 (ping -n 2 127.0.0.1 >nul & goto :dump_dependents)
-for %%d in (ShapelyAlg.dll CommonAlg.dll opencv_world440.dll) do (
+for %%d in (Shapely2DCore.dll CommonAlg.dll opencv_world440.dll) do (
     findstr /i /c:"%%d" "%TMPD%\dependents.txt" >nul 2>&1
     if errorlevel 1 (echo     MISS %%d & set "FAILED=1") else (echo     OK   %%d)
 )

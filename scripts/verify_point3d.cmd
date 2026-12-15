@@ -19,7 +19,10 @@ for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 cd /d "%ROOT%"
 set "BUILDDIR=%~1"
 if "%BUILDDIR%"=="" set "BUILDDIR=build"
-set "OUT=%ROOT%\%BUILDDIR%\output\Release"
+rem Build artifacts land in <repo>\output: CMake sets RUNTIME_OUTPUT_DIRECTORY to
+rem ${CMAKE_SOURCE_DIR}/../output (repo root) for every config, so Debug AND Release
+rem both write there -- do not append output\Release.
+set "OUT=%ROOT%\output"
 set "TMPD=%TEMP%\verify_point3d"
 if not exist "%TMPD%" mkdir "%TMPD%" >nul 2>&1
 
@@ -34,7 +37,7 @@ echo ============================================================
 echo.
 echo [0] artifacts
 if exist "%OUT%\Point3DAlg.dll" (echo     OK   Point3DAlg.dll) else (echo     MISS Point3DAlg.dll & set "FAILED=1")
-if exist "%OUT%\ShapelyAlg.dll" (echo     OK   ShapelyAlg.dll) else (echo     MISS ShapelyAlg.dll & set "FAILED=1")
+if exist "%OUT%\Shapely3DCore.dll" (echo     OK   Shapely3DCore.dll) else (echo     MISS Shapely3DCore.dll & set "FAILED=1")
 if exist "%OUT%\CommonAlg.dll" (echo     OK   CommonAlg.dll) else (echo     MISS CommonAlg.dll & set "FAILED=1")
 if exist "%OUT%\opencv_world440.dll" (echo     OK   opencv_world440.dll) else (echo     MISS opencv_world440.dll & set "FAILED=1")
 
@@ -71,7 +74,7 @@ if errorlevel 1 if !TRY! LSS 3 (
     goto :dump_exports
 )
 set "MISSING="
-for %%s in (Point3DAlg_GetVersion Point3DAlg_Init Point3DAlg_Cleanup Point3DAlg_ReadSickCloud Point3DAlg_FreeBuffer Point3DAlg_FreeCloud Point3DAlg_LoadCloud Point3DAlg_SaveCloudEx Point3DAlg_FilterCloud Point3DAlg_ExtractCloud Point3DAlg_TransformCloud Point3DAlg_FitModel Point3DAlg_SegmentCloud Point3DAlg_FreeClouds Point3DAlg_KnnSearch Point3DAlg_RadiusSearch Point3DAlg_OctreeVoxelSearch Point3DAlg_OctreeBoxSearch Point3DAlg_OctreeChangeDetection Point3DAlg_MeasureCloud Point3DAlg_EstimateNormals Point3DAlg_DetectKeypoints Point3DAlg_ReconstructSurface Point3DAlg_MeshOp Point3DAlg_CloudToHeightMap Point3DAlg_FreeMesh Point3DAlg_FreeHeightMap Point3DAlg_LoadSickConfig Point3DAlg_StitchQuality Point3DAlg_CreateSickReader Point3DAlg_ComuiReadSick Point3DAlg_ComuiVoxel Point3DAlg_ComuiLoadCloud Point3DAlg_ComuiFilterCloud Point3DAlg_ComuiHeightMap Point3DAlg_ComuiDetectKeypoints Point3DAlg_ComuiFitModel Point3DAlg_ComuiOctreeVoxelSearch Point3DAlg_ComuiOctreeBoxSearch Point3DAlg_ComuiOctreeChangeDetection) do (
+for %%s in (Point3DAlg_Cleanup Point3DAlg_CloudToHeightMap Point3DAlg_ComputeFeature Point3DAlg_CreateSickReader Point3DAlg_DepthImageToCloud Point3DAlg_DepthToCloud Point3DAlg_DetectKeypoints Point3DAlg_DrawFovBoxes Point3DAlg_EstimateNormals Point3DAlg_ExtractCloud Point3DAlg_FilterCloud Point3DAlg_FitModel Point3DAlg_FreeBuffer Point3DAlg_FreeCloud Point3DAlg_FreeClouds Point3DAlg_FreeDepthImage Point3DAlg_FreeHeightMap Point3DAlg_FreeMesh Point3DAlg_FreeSearchResult Point3DAlg_FreeSickReader Point3DAlg_GetAbiVersion Point3DAlg_GetBuildInfo Point3DAlg_GetFovBoxes Point3DAlg_GetSickInfo Point3DAlg_GetSickIntensity Point3DAlg_GetSickRaw Point3DAlg_GetSickRowY Point3DAlg_GetVersion Point3DAlg_HeightMapToCloud Point3DAlg_Init Point3DAlg_KnnSearch Point3DAlg_LoadCloud Point3DAlg_LoadDepthImage Point3DAlg_LoadRawInto Point3DAlg_LoadSickConfig Point3DAlg_MeasureCircleRoundness Point3DAlg_MeasureCloud Point3DAlg_MeasureCylinderForm Point3DAlg_MeasurePointToMeshSignedDistance Point3DAlg_MeasurePositionDeviation Point3DAlg_MeshOp Point3DAlg_OctreeBoxSearch Point3DAlg_OctreeChangeDetection Point3DAlg_OctreeVoxelSearch Point3DAlg_PlaneResiduals Point3DAlg_RadiusSearch Point3DAlg_ReadSickCloud Point3DAlg_ReconstructSurface Point3DAlg_RegistApplyTransform Point3DAlg_RegistEstimateSpacing Point3DAlg_RegistFormatFlat Point3DAlg_RegistIsIdentity Point3DAlg_RegistLoadTransform Point3DAlg_RegistParamsInit Point3DAlg_RegistParseTransformText Point3DAlg_RegistReset Point3DAlg_RegistRotate Point3DAlg_RegistRotateAround Point3DAlg_RegistRun Point3DAlg_RegistSaveTransform Point3DAlg_RegistSaveTransformFlat Point3DAlg_RegistSessionInit Point3DAlg_RegistSetStrategy Point3DAlg_RegistStrategyName Point3DAlg_RegistTranslate Point3DAlg_SaveCloud Point3DAlg_SaveCloudEx Point3DAlg_SaveDepth Point3DAlg_SaveDepthView Point3DAlg_SegmentCloud Point3DAlg_StitchQuality Point3DAlg_ThicknessMap Point3DAlg_TransformCloud) do (
     findstr /c:"%%s" "%TMPD%\exports.txt" >nul 2>&1
     if errorlevel 1 (set "MISSING=!MISSING! %%s") else (echo     OK   %%s)
 )
@@ -95,7 +98,7 @@ set /a TRY+=1
 "!DUMPBIN!" /nologo /dependents "%OUT%\Point3DAlg.dll" > "%TMPD%\dependents.txt" 2>&1
 for %%A in ("%TMPD%\dependents.txt") do set "DSZ=%%~zA"
 if "!DSZ!"=="0" if !TRY! LSS 3 (ping -n 2 127.0.0.1 >nul & goto :dump_dependents)
-for %%d in (CommonAlg.dll ShapelyAlg.dll opencv_world440.dll pcl_common_release.dll) do (
+for %%d in (CommonAlg.dll Shapely3DCore.dll opencv_world440.dll pcl_common.dll) do (
     findstr /i /c:"%%d" "%TMPD%\dependents.txt" >nul 2>&1
     if errorlevel 1 (echo     MISS %%d & set "FAILED=1") else (echo     OK   %%d)
 )

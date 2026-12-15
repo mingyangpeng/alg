@@ -59,9 +59,9 @@ python -I scripts/verify_build_machine/verify.py --no-build --no-ctest --no-a5 -
 | G0 设计冻结 | `verify.cmd`（全绿）+ 第 5 节基准回填 | `summary.json` 无 FAIL；`docs/架构设计.md` §7.2 表无“待回填” |
 | G1 AlgoTypes 落地 | `verify.cmd` 中的“ABI 头文件检查”“真实导出表比对”“A5 FitModel 复现” | `AlgoTypes.h` 布局与错误码检查通过；导出表除登记增量外零变化；20 次逐位一致 |
 | G2 链接与边界治理 | `verify.cmd` 中的“真实导出表比对”“AlgoMeta” | M2/M3 与 N2 通过；宿主边界 C++ 修饰符号仅 E1/E2/E3 |
-| G3 数学底座 | `verify.cmd` 中的 ctest | `MathCore_test`、`MathOptim_test` 注册且通过 |
-| G4 Core 拆分 | `verify.cmd` 中的 ctest + “R3 Shapely2DCore”“R3 Shapely3DCore” | 两个 Core 测试通过；2D Core 不依赖 `pcl_*.dll`，3D Core 不依赖 `geos*.dll` |
-| G5 算法下沉与优化 | `verify.cmd` 中的 ctest + 第 5 节基准对比 | `g5_plane_fit_regression` / `g5_selfdev_fit_regression` / `a4_heightmap_guard_test` 三项回归通过；基准相对上一阶段回退不超过 10% |
+| G3 数学底座 | `verify.cmd` 中的“真实导出表比对”+ AlgoMeta M2/M3 | `MathCore`/`MathOptim` 编入 6 个 DLL 且无未登记导出（仓库不注册 ctest，数学底座无独立测试 exe） |
+| G4 Core 拆分 | `verify.cmd` 中的“R3 Shapely2DCore”“R3 Shapely3DCore” | 按 dumpbin 导入表判定：2D Core 不依赖 `pcl_*.dll`，3D Core 不依赖 `geos*.dll` |
+| G5 算法下沉与优化 | 直跑仓库根 `output/` 下回归 exe + 第 5 节基准对比 | 9 个 exe（821 断言）全过（原 `g5_plane_fit_regression` 等 4 个集成回归测试已随 `tests/` 移除）；基准相对上一阶段回退不超过 10% |
 | G6 AlgoMeta | `verify.cmd` 中的“AlgoMeta” | M1–M10 中无 FAIL（M10 一期为 WARN） |
 | G7 可选 CUDA | 本工具包不覆盖 | 跨后端容差测试属于 G7 实施内容 |
 
@@ -71,14 +71,14 @@ python -I scripts/verify_build_machine/verify.py --no-build --no-ctest --no-a5 -
 
 | §9 门槛 | 对应检查项 | 状态 | 说明 |
 |---|---|---|---|
-| `MathCore_test` | ctest 注册项 | 已覆盖 | 构建机执行 |
-| `MathOptim_test` | ctest 注册项 | 已覆盖 | 构建机执行 |
-| `Shapely2DCore_test` / `Shapely3DCore_test` | ctest 注册项 + 静态 `check(` 计数 | 部分覆盖 | 剔除注释后计数为 265 + 416 = 681，§9 门槛为 679，差值 +2，口径待人工确认 |
-| ABI 契约测试 | `abi_contract_test` + `ABI 头文件检查` + `真实导出表比对` + `A5 FitModel 复现` + `构建信息串一致（§3.4）` | 已覆盖 | static_assert 在 ctest；N2 与构建信息串在 verify.py |
-| 链接矩阵测试 | `R3 Shapely2DCore` / `R3 Shapely3DCore` + AlgoMeta M3/M4 | 部分覆盖 | R2/R4 仅 CMake 静态断言；ctest 层无独立链接矩阵测试 |
-| 现有 ctest（20 项） | `REQUIRED_TESTS` 20 项 + ctest 汇总 | 部分覆盖 | `verify_image2d.cmd` / `verify_point3d.cmd` 未接入 verify.py，当前未覆盖 |
-| 下沉一致性回归 | `g5_plane_fit_regression` + `g5_selfdev_fit_regression` | 部分覆盖 | A1/A2 已断言；A3（ToPcl）与 Q15 五 method 逐位一致无专门 ctest 断言 |
-| 自研拟合回归 | `g5_selfdev_fit_regression` | 已覆盖 | 容差按 §7.3 |
+| `MathCore_test` | 无（源码与目标均已从仓库移除） | 未覆盖（待构建机，当前未覆盖） | 仓库不注册 ctest；数学底座改由 M2/M3 导出表与 `output/` 回归间接覆盖 |
+| `MathOptim_test` | 无（源码与目标均已从仓库移除） | 未覆盖（待构建机，当前未覆盖） | 同上；`MathOptim` 为静态库，不导出 C ABI |
+| `Shapely2DCore_test` / `Shapely3DCore_test` | 静态 `check(` 计数（源码仍在） | 部分覆盖 | 剔除注释后计数为 265 + 416 = 681，§9 门槛为 679，差值 +2，口径待人工确认；两测试未编入 CMake |
+| ABI 契约测试 | `真实导出表比对` + `A5 FitModel 复现` + `构建信息串一致（§3.4）` | 部分覆盖 | `abi_contract_test` 与 `tests/abi/` 已移除；static_assert 仅剩头文件内检查，由 verify.py 的 dumpbin 快照与构建信息串补齐 |
+| 链接矩阵测试 | `R3 Shapely2DCore` / `R3 Shapely3DCore` + AlgoMeta M3/M4 | 部分覆盖 | R2/R4 仅 CMake 静态断言 + dumpbin 导入表；无独立链接矩阵测试 |
+| 现有回归 exe（9 个，821 断言） | 直跑 `output/` + `verify_image2d.cmd` / `verify_point3d.cmd` | 部分覆盖 | `REQUIRED_TESTS` 为空、ctest 注册 0 项；两个 `.cmd` 的测试段固定 SKIP，回归靠直跑 exe，未接入 verify.py |
+| 下沉一致性回归 | `output/test3d_feature.exe` + `test3d_measure.exe` | 部分覆盖 | A1/A2 已断言；A3（ToPcl）与 Q15 五 method 逐位一致无专门断言（原 `g5_*` 测试已移除） |
+| 自研拟合回归 | `output/test3d_measure.exe` | 已覆盖 | 容差按 §7.3；原 `g5_selfdev_fit_regression` 已随 `tests/` 移除 |
 | ComUI 链路 | 无 | 未覆盖（待构建机，当前未覆盖） | 三个链路脚本未接入 verify.py，需构建机独立执行；架构 §9 的脚本名已修正为 `_test_comui_bump_ng.py` |
 | 泄漏测试 | 无 | 未覆盖（待构建机，当前未覆盖） | 需 CRT 调试堆跑 NULL / count = 0 / 全 NaN / 超大 count 错误路径 |
 | 接口文档同步 | AlgoMeta M5 + 静态符号检查 | 部分覆盖 | method 11 与 E1/E4/E8 的 C 符号在文档中存在，无专门断言 |
@@ -96,16 +96,16 @@ python -I scripts/verify_build_machine/verify.py --no-build --no-ctest --no-a5 -
 
 ## 4. 输出物与失败项含义
 
-所有快照与日志写入 `build/output/Release/exports/`：
+所有快照与日志写入仓库根 `output/exports/`：
 
 | 文件 | 内容 |
 |---|---|
 | `<模块>_exports.txt` | 5 个 DLL（Image2DAlg / Point3DAlg / BusinessAlg / Shapely2DCore / Shapely3DCore）的 `dumpbin /exports` 原文 |
 | `<模块>_dependents.txt` | 同 5 个 DLL 的 `dumpbin /dependents` 原文 |
 | `cmake_configure.log` / `cmake_build.log` | CMake 配置与构建输出 |
-| `ctest.log` | 全量 ctest 输出，含失败用例详情 |
-| `abi_header.log` | `tests/abi/check_export_table.py` 头文件级检查输出 |
-| `abi_real_exports.txt` | 真实导出表比对结果（基线、模块数、差异明细） |
+| `ctest.log` | ctest 输出（当前 `REQUIRED_TESTS` 为空，该步骤 SKIP，文件通常不生成） |
+| `abi_header.log` | `tests/abi/check_export_table.py` 头文件级检查输出（该脚本已移除，步骤 SKIP） |
+| `abi_real_exports.txt` | 真实导出表比对结果（dumpbin 快照与 `export_baseline.json` 的差异明细；基线文件已移除时该步骤 SKIP） |
 | `algometa.log` | `scripts/algo_meta/check.py` 输出 |
 | `a5_repeat.log` | 20 次 FitModel 的系数、内点数与错误码 |
 | `build_info.log` | 6 个 DLL 的 ABI 版本与构建信息串原文 |
@@ -127,9 +127,9 @@ python -I scripts/verify_build_machine/verify.py --no-build --no-ctest --no-a5 -
 | A5 FitModel 复现 | 20 次结果不一致，或 FitModel 返回错误码；按 §7.3 A5 列二期替换驱动 |
 | 构建信息串一致（§3.4） | 6 个 DLL 的 `GetBuildInfo` 字符串或 `GetAbiVersion` 不一致；按 §3.4 排查同构建矩阵（编译器 / 运行时库 / 第三方库） |
 
-SKIP 的含义：dumpbin 不可用、DLL 未构建、`ctest -N` 中缺少 REQUIRED_TESTS 登记的测试名、显式使用 `--no-*` 跳过。SKIP 原因逐条打印，不写入失败项。4 个 G5/A4/ABI 回归测试已在 `tests/CMakeLists.txt` 注册并列入 REQUIRED_TESTS。
+SKIP 的含义：dumpbin 不可用、DLL 未构建、`ctest -N` 中缺少 REQUIRED_TESTS 登记的测试名、显式使用 `--no-*` 跳过。SKIP 原因逐条打印，不写入失败项。`tests/` 目录已从版本库移除、`REQUIRED_TESTS` 为空、ctest 注册 0 项，故 ctest 段固定 SKIP；回归改由直跑 `output/` 下 9 个 exe（821 断言）承担。
 
-`tests/abi/check_export_table.py` 只做头文件级检查，本工具不修改该脚本；真实导出表比对由 `verify.py` 用 dumpbin 快照补充，比对数据源为 `tests/abi/export_baseline.json`，允许增量为 G1/G2 登记项。三个宿主边界 DLL 按 N2/M2 全量比对；两个 Core 在基线中为空（G4 新增模块），按 N2“允许新增”仅断言 G4 登记的握手导出存在。
+`tests/abi/check_export_table.py` 与 `tests/abi/export_baseline.json` 已随 `tests/` 移除，`verify.py` 对应两步固定 SKIP；真实导出表比对改由 dumpbin 快照 + `scripts/algo_meta` 的 M1/M2/M4 承担。三个宿主边界 DLL 按 N2/M2 全量比对；两个 Core 按 M4 断言 G4 登记的握手导出存在。
 
 ## 5. G0 基准数据回填（§7.2）
 
@@ -138,9 +138,9 @@ SKIP 的含义：dumpbin 不可用、DLL 未构建、`ctest -N` 中缺少 REQUIR
 回填步骤：
 
 1. 在本机执行 `verify.cmd` 并确认无 FAIL（构建、ctest、dumpbin、AlgoMeta 全通过）。
-2. 在构建机以 Release x64 运行 `build/output/Release/Shapely3DCore_bench.exe`，作为时间基准的参考输出。
+2. 在构建机以 Release x64 运行基准工具（`Shapely3DCore_bench` **源码与目标均尚未实现**，需先补该工具），作为时间基准的参考输出。
 3. 对表中每个算子，用 Release 构建按 `n ∈ {10⁵, 5×10⁵, 10⁶}` 各测 5 轮，取最优（最小）耗时，单位为毫秒。
-4. 复制 `scripts/verify_build_machine/baseline_template.json` 为 `build/output/Release/exports/baseline_filled.json`，把毫秒数填入对应单元格。示例：
+4. 复制 `scripts/verify_build_machine/baseline_template.json` 为 `output/exports/baseline_filled.json`，把毫秒数填入对应单元格。示例：
 
 ```json
 {
@@ -155,7 +155,7 @@ SKIP 的含义：dumpbin 不可用、DLL 未构建、`ctest -N` 中缺少 REQUIR
 5. 把 15 个单元格（ICP 行 2 个“—”除外）写入 `docs/架构设计.md` §7.2 表，替换“待回填”。
 6. 后续每个 G 阶段结束时重跑同一组基准；相对上一阶段回退超过 10% 即阻塞该阶段。
 
-`Shapely3DCore_bench.cpp` 当前只包含 `filterVoxelGrid(0.1) 500k` 与 `fitPlane RANSAC 100k` 等用例，不足以直接填满 §7.2 的 15 个单元格。其余单元格由基准实施细则补齐；本工具包只提供模板与验收入口，不改动 bench 源码。ICP 行按 §7.2 要求先降采样至 10⁵ 点再计时。
+基准工具 `Shapely3DCore_bench.cpp` **当前仓库内不存在**（原计划含 `filterVoxelGrid(0.1) 500k` 与 `fitPlane RANSAC 100k` 等用例），15 个单元格需待该工具落地后按实施细则补齐；本工具包只提供模板与验收入口。ICP 行按 §7.2 要求先降采样至 10⁵ 点再计时。
 
 ## 6. A5 复现性验证的实现方式
 
@@ -170,7 +170,7 @@ SKIP 的含义：dumpbin 不可用、DLL 未构建、`ctest -N` 中缺少 REQUIR
 
 ## 7. 静态交付说明
 
-本工具包已在本机完整运行：MSVC 14.44 编译、ctest、dumpbin 与 AlgoMeta 均通过（6 DLL、ctest 20/20、AlgoMeta 10/10）。在新环境运行时按第 1 节准备工具链，并以 `summary.json` 与日志为准。
+本工具包已在本机完整运行：MSVC 14.44 编译、dumpbin 与 AlgoMeta 均通过（6 DLL、AlgoMeta PASS=8 / SKIP=2 / FAIL=0；ctest 与 `tests/abi` 两步固定 SKIP，回归改由直跑仓库根 `output/` 下 9 个 exe 821 断言承担）。在新环境运行时按第 1 节准备工具链，并以 `summary.json` 与日志为准。
 
 ## 8. 静态覆盖检查器
 

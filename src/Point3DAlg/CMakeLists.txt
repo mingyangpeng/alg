@@ -110,3 +110,26 @@ target_link_directories(Point3DAlg_RegistTool PRIVATE
 # 工具源直接 include tools/*.h（内含 pcl::PointCloud、CommonAlg C ABI），
 # Point3DAlg.dll 对这些依赖是 PRIVATE，不向链接方传播，需显式补齐。
 target_link_libraries(Point3DAlg_RegistTool PRIVATE CommonAlg ${PCL_LIBRARIES} ${VTK_LIBRARIES})
+
+# -----------------------------------------------------------------------------
+# 配准算法层控制台验证（无 UI）：内置演示数据 + 已知真值变换，跑 9 种策略。
+#   与 RegistTool 同一套第三方 include/lib 补齐（直接 include <pcl/*.h>）；
+#   输出到 output/ 与其余回归 exe 同目录，作为策略 8/9（1.11.0 稳健 ICP）
+#   的自动化回归入口。
+# -----------------------------------------------------------------------------
+add_executable(Point3DAlg_RegistTest tools/Point3DAlg_RegistTest.cpp)
+target_link_libraries(Point3DAlg_RegistTest PRIVATE ${PROJECT_NAME})
+target_include_directories(Point3DAlg_RegistTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools
+    ${CMAKE_SOURCE_DIR}/Shapely3DCore       # BoostCompat.h（Boost iostreams 垫片）
+)
+target_include_directories(Point3DAlg_RegistTest PRIVATE ${POINT3D_TOOL_THIRD_PARTY_INCLUDES})
+target_link_directories(Point3DAlg_RegistTest PRIVATE
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Boost/lib
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/Qhull/lib
+    ${THIRD_PARTY_DIR}/PCL-1.15.1/3rdParty/FLANN/lib)
+target_link_libraries(Point3DAlg_RegistTest PRIVATE CommonAlg ${PCL_LIBRARIES} ${VTK_LIBRARIES})
+set_target_properties(Point3DAlg_RegistTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/../output
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/../output
+)

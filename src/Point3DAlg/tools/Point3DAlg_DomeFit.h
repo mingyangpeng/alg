@@ -159,7 +159,7 @@ struct POINT3DALG_EXPORT Point3DAlg_BumpCompareResult {
     double dh_mean;         // 高度差均值（h_test − h_ref，正 = 被测高）
     double dh_rms;          // 高度差 RMS
     double dh_max_abs;      // 最大绝对高度差
-    std::vector<double> diff_xy;   // 配对 bump 的 apex XY（x,y 交替，按差值绝对值降序）
+    std::vector<double> diff_xy;   // 配对 bump 的 apex XY（x,y 交替，按 XY 配对距离升序）
     std::vector<double> diff_h;    // 对应高度差 mm
     std::vector<int>    diff_ng;   // 对应 NG 标记（1/0）
 

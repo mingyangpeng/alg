@@ -1,6 +1,6 @@
 # 项目派活任务板（由监督代理维护）
 
-> **当前状态说明**：本文为历史任务记录（原 `dispatch/BOARD.md`，现已移入 `docs/`）。文中关于 `integration/` 目录、node.json 复制/部署、固定节点数与旧第三方库目录名的描述均为**当时状态**；当前项目不含 ComUI 集成层运行时代码，对外接口算子以 `@comui-node` 注释标注节点（约 105 个），第三方库目录为 `third/`。当前架构以 `docs/架构设计.md` 为准，对外接口以 `docs/接口文档.md` 为准。
+> **当前状态说明**：本文为历史任务记录（原 `dispatch/BOARD.md`，现已移入 `docs/`）。文中关于 `integration/` 目录、node.json 复制/部署、固定节点数与旧第三方库目录名的描述均为**当时状态**；当前项目不含 ComUI 集成层运行时代码，对外接口算子以 `@comui-node` 注释标注节点（约 106 个），第三方库目录为 `third/`。当前架构以 `docs/架构设计.md` 为准，对外接口以 `docs/接口文档.md` 为准。
 
 > 规则：每个任务标注 [TAKEN-A]/[TAKEN-B]/[DONE]/[TODO]/[BLOCKED]。
 > 领任务时把 [TODO] 改成对应标记；完成后写"结果"三五行。
@@ -582,7 +582,7 @@
 背景：库层 v1.8/v1.9 新能力（ROI 测量/Hough/掩膜匹配）无宿主入口，节点层与库层对齐收尾。库层零改动（版本保持 1.9.0），纯适配层 + node.json。
 1. 适配层 5 入口；2. node.json×5 + checklist 29→34；3. ctypes；4. 文档。
 结果：完成（MAIN，2026-11-11）。
-- 节点 5 个（node.json 总数 29→**34**，image2d **25**，Comui 入口 20→**25**）：`hough_lines`（线段标注+端点消息）、`hough_circles`（**内部自动 3x3 预模糊**——HOUGH_GRADIENT 对锐利二值图可能无果；圆标注+消息）、`connected_components_roi` / `analyze_contours_roi`（ROI 版测量节点，**结果坐标全图系**，ROI w/h<=0=全图）、`match_template_masked`（3 输入搜索图/模板/掩膜；**掩膜宿主侧 BGRA 灰度语义、适配层自动转单通道**——核心层只收 1 通道掩膜）。
+- 节点 5 个（node.json 总数 29→**34**，image2d **25**，Comui 入口 20→**25**）：`hough_lines`（线段标注+端点消息）、`hough_circles`（**内部不做预模糊**——HOUGH_GRADIENT 对锐利二值图无梯度过渡、常 0 检出，调用方先接 Blur 节点；圆标注+消息）、`connected_components_roi` / `analyze_contours_roi`（ROI 版测量节点，**结果坐标全图系**，ROI w/h<=0=全图）、`match_template_masked`（3 输入搜索图/模板/掩膜；**掩膜宿主侧 BGRA 灰度语义、适配层自动转单通道**——核心层只收 1 通道掩膜）。
 - **霍夫默认值实测调优**：param1=100/param2=30 对模糊后合成圆漏检（ctypes 参数扫描诊断）——**模糊后边缘梯度低于 Canny 100**；调默认 param1=50/param2=20 后精确检出 (24.5,24.5) r=9.6，适配层/node.json 同步。hough_lines 默认 threshold=50 保留（对真实 Canny 边缘合理），合成短线用例显式传 10。
 - ctypes 五批共 **40/40**（本批 8：霍夫线段 (4,12)-(40,12) 精确、圆检出、cc_roi/contours_roi 全图坐标、掩膜匹配 at=(10,8)、两条错误路径）。
 - 验证：构建 0 error；ctest **11/11 全过**；checklist 退出码 0（34/34 节点部署）；BOM/行尾全保持；过程清理一处自引入残留坏消息块。

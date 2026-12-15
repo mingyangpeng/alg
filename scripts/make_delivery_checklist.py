@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """make_delivery_checklist.py — 交付目录清单生成与必备项核对（仅 Python 标准库）。
 
-扫描交付目录（缺省 <仓库>/build/output/Release，可用 argv[1] 覆盖），
+扫描交付目录（缺省 <仓库>/output，可用 argv[1] 覆盖），
 向 stdout 输出 markdown 交付清单与核对结果，可重定向。
 
 用法：
@@ -86,7 +86,10 @@ def main(argv):
     if len(argv) == 2:
         target = Path(argv[1])
     else:
-        target = Path(__file__).resolve().parents[1] / "build" / "output" / "Release"
+        # CMake 的 RUNTIME/LIBRARY_OUTPUT_DIRECTORY 指向仓库根 output/
+        # （src/CMakeLists.txt: ALG_OUTPUT_DIR = ${ALG_REPO_ROOT}/output），
+        # 即 ../output；不是构建树下的 build/output/Release。
+        target = Path(__file__).resolve().parents[1] / "output"
     if not target.is_dir():
         print("[错误] 目录不存在或不是目录: %s" % target, file=sys.stderr)
         return 2

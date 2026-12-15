@@ -9,7 +9,7 @@
 //   支持 .ply / .pcd；.txt/.xyz 取前三列
 //
 // 键盘：
-//   F1..F7    切换策略（标题栏显示；数字键 1-6 被 PCL 内置 style 吞掉，改用功能键）
+//   F1..F10   切换策略（标题栏显示；数字键 1-6 被 PCL 内置 style 吞掉，改用功能键）
 //   Enter     以当前位姿为初值配准
 //   Space     连续迭代开关
 //   R         复位单位阵
@@ -225,7 +225,7 @@ private:
     {
         std::printf(
             "\n===== Point3DAlg 手动配准工具 =====\n"
-            "  F1..F7   切换策略（ICP-P2P / ICP-P2PL / GICP / FPFH+RANSAC / NDT / PCA / 多尺度金字塔）\n"
+            "  F1..F10  切换策略（ICP-P2P / ICP-P2PL / GICP / FPFH+RANSAC / NDT / PCA / 多尺度金字塔 / 稳健Huber / 稳健Tukey / 全局特征粗配准）\n"
             "  Enter    以当前位姿为初值配准\n"
             "  Space    连续迭代开关\n"
             "  R        复位单位阵      P  保存变换\n"
@@ -307,7 +307,7 @@ private:
     //
     // 分派一律用 getKeySym()（VTK 键名）：getKeyCode() 是 ToAscii 字符码，
     // Esc/方向键/功能键等非打印键恒为 0，按字符码分派会漏掉（旧实现的三处死绑定）。
-    // 策略键改用 F1-F6：数字键 1-6 会被 PCL 内置 style 在 keyboard_signal 之前吞掉
+    // 策略键改用 F1-F10：数字键 1-6 会被 PCL 内置 style 在 keyboard_signal 之前吞掉
     // （切换点云 handler 后直接 return，用户回调收不到）；F1-F12 PCL 不拦截、可穿透。
     // Z 向平移改用 PageUp/PageDown：Q/E 是 PCL/VTK 的退出键（按下直接关窗口）。
     void OnKey(const pcl::visualization::KeyboardEvent& e)
@@ -319,10 +319,13 @@ private:
         std::transform(sym.begin(), sym.end(), sym.begin(),
                        [](unsigned char c) { return (char)std::tolower(c); });
 
-        // 策略 1..7 → F1..F7
-        if (sym.size() == 2 && sym[0] == 'f' && sym[1] >= '1' && sym[1] <= '7') {
-            OnStrategy(sym[1] - '0');
-            return;
+        // 策略 1..10 → F1..F10（F8/F9 = 1.11.0 稳健 ICP Huber/Tukey，F10 = 1.12.0 全局特征配准）
+        if ((sym.size() == 2 || sym.size() == 3) && sym[0] == 'f') {
+            const int n = std::atoi(sym.c_str() + 1);
+            if (n >= 1 && n <= 10) {
+                OnStrategy(n);
+                return;
+            }
         }
         // 功能键（VTK 键名，不区分大小写）
         if (sym == "return" || sym == "kp_enter" || k == 13) { OnRunRegist(); return; }

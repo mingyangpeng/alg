@@ -1,7 +1,7 @@
 # ComUI 插件开发说明
 
 面向插件开发人员（UI 面板 / 算法 / 节点算子三类交付物）。第三方算法厂商接入算子库的专项规则见 [THIRD_PARTY_OPS.md](THIRD_PARTY_OPS.md)。契约层代码在 `src/ComUI.Sdk/`，
-本文与其同步；架构全貌见 [ARCHITECTURE.md](ARCHITECTURE.md)，交互组件复用规则见 [CONVENTIONS.md](CONVENTIONS.md)。**路径说明**：本文宿主侧路径（`comdll/`、`src/ComUI.Sdk/`、`src/Plugins/`、`tests/`、`tools/`、`config/` 等）与所链 ARCHITECTURE/CONVENTIONS/BUGS.md 均在宿主仓库 `D:/pmy/Com_UI`；本仓库（alg）为算法侧，交付 6 个算法 DLL（清单见 `scripts/make_delivery_checklist.py:21-28`），不含 ComUI 集成层运行时代码与 `integration/` 目录；对外接口算子以 `@comui-node` 注释标注节点（约 105 个，image2d 70 / point3d 34 / business 2，唯一事实源，清单见 `docs/接口文档.md` §9），节点描述由宿主侧据此生成。
+本文与其同步；架构全貌见 [ARCHITECTURE.md](ARCHITECTURE.md)，交互组件复用规则见 [CONVENTIONS.md](CONVENTIONS.md)。**路径说明**：本文宿主侧路径（`comdll/`、`src/ComUI.Sdk/`、`src/Plugins/`、`tests/`、`tools/`、`config/` 等）与所链 ARCHITECTURE/CONVENTIONS/BUGS.md 均在宿主仓库 `D:/pmy/Com_UI`；本仓库（alg）为算法侧，交付 6 个算法 DLL（清单见 `scripts/make_delivery_checklist.py:21-28`），不含 ComUI 集成层运行时代码与 `integration/` 目录；对外接口算子以 `@comui-node` 注释标注节点（约 106 个，image2d 70 / point3d 34 / business 2，唯一事实源，清单见 `docs/接口文档.md` §9），节点描述由宿主侧据此生成。
 
 ## 0. 总览：三类交付物
 

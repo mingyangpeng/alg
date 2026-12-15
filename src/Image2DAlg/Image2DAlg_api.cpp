@@ -37,7 +37,7 @@ int CheckDependency(const char* dep, uint32_t actualAbi, const char* actualInfo)
 
 // 返回库版本号（静态字符串，与版本历史/check_version_sync 五源门禁锁定）
 const char* Image2DAlg_GetVersion(void) {
-    return "2.8.0";
+    return "2.8.1";
 }
 
 // ABI 握手与同构建矩阵核对（§3.4）：返回常量，静态字符串无需释放。
@@ -77,11 +77,18 @@ void Image2DAlg_FreeImage(Image2DAlg_Image* image) {
     }
 }
 
-// 图像文件读取：固定输出 BGRA 4 通道（宿主契约）；-3 = 源图通道数不支持
+// 图像文件读取：固定输出 BGRA 4 通道（宿主契约）；-3 = 源图通道数/位深不支持
+//
+// 位深：本接口的输出契约是 8 位 BGRA，**16 位/浮点图（深度图、HDR）不支持**——
+// imread 用 IMREAD_UNCHANGED 会返回 CV_16U/CV_32F，直接 cvtColor 得 16U×4，
+// 而 Image2DAlg_Image.data 是 uint8_t*、按 w*h*4 字节拷贝 → 只拷了 1/2（16 位）
+// 或 1/4（32 位）字节，像素错位。故此处显式拒绝非 8 位输入（-3），
+// 深度图请走 Point3DAlg_LoadDepthImage（16 位 TIFF/PNG 专用通道）。
 int Image2DAlg_ReadImage(const char* img_path, Image2DAlg_Image* out_image) {
-    if (!img_path || !out_image) return -1;
+    if (!img_path || !out_image) return ALGO_ERR_NULL;
     Mat img = imread(img_path, IMREAD_UNCHANGED);
-    if (img.empty()) return -2;
+    if (img.empty()) return ALGO_ERR_EMPTY;
+    if (img.depth() != CV_8U) return ALGO_ERR_PARAM;   // 16U/16S/32F：深度图/HDR，本接口不支持
     Mat bgra;
     if (img.channels() == 4) {
         bgra = img;
@@ -93,7 +100,7 @@ int Image2DAlg_ReadImage(const char* img_path, Image2DAlg_Image* out_image) {
     } else if (img.channels() == 1) {
         cvtColor(img, bgra, COLOR_GRAY2BGRA);
     } else {
-        return -3;
+        return ALGO_ERR_PARAM;
     }
     if (!bgra.isContinuous()) {
         bgra = bgra.clone();
@@ -103,7 +110,7 @@ int Image2DAlg_ReadImage(const char* img_path, Image2DAlg_Image* out_image) {
     out_image->channels = 4;
     size_t sz = (size_t)bgra.cols * (size_t)bgra.rows * 4;
     out_image->data = (unsigned char*)malloc(sz);
-    if (!out_image->data) return -4;
+    if (!out_image->data) return ALGO_ERR_MEM;
     memcpy(out_image->data, bgra.data, sz);
     return 0;
 }

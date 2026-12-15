@@ -1,6 +1,6 @@
 # 项目开发规则
 
-> 状态声明：本文规定 `src/` 目录的开发规则，不声明实现完成度。本机已安装 MSVC 14.44 与 `dumpbin`，CMake 构建、ctest、导出表与依赖表检查、AlgoMeta M1–M10 均已在本机执行并通过（6 个 DLL 编译成功、ctest 20/20、AlgoMeta 10/10）。架构 §7.2 基准回填仍为“待回填”。
+> 状态声明：本文规定 `src/` 目录的开发规则，不声明实现完成度。本机已安装 MSVC 14.44 与 `dumpbin`，CMake 构建、导出表与依赖表检查、AlgoMeta M1–M10 均已在本机执行并通过（6 个 DLL 编译成功、`output/` 下 9 个回归 exe 821 断言全过、AlgoMeta PASS=8 / SKIP=2 / FAIL=0）。仓库不调用 `enable_testing()`，ctest 注册 0 项。架构 §7.2 基准回填仍为“待回填”。
 > 文档权威：架构以 `docs/架构设计.md` v1.2 为唯一设计源；接口级细节以 `docs/接口文档.md` 为准。本文与二者冲突时，以上述两份文档为准并同步修正本文。
 
 ## 0. 文件编码规范
@@ -34,44 +34,38 @@
 │   ├── CommonAlg/                  # DLL：编码、配置、文件、日志
 │   │   ├── CMakeLists.txt
 │   │   ├── include/CommonAlg_*.h
-│   │   ├── CommonAlg_*.cpp
-│   │   └── CommonAlg_test.cpp
+│   │   └── CommonAlg_*.cpp
 │   ├── Shapely2DCore/              # DLL：2D 几何与图像原子算子（GEOS + OpenCV 必选，零 PCL）
 │   │   ├── CMakeLists.txt
 │   │   ├── README.md
 │   │   ├── include/                # 一门面类一文件；Shapely2DCore.h 为总入口
 │   │   ├── src/l1_base/ l2_atom/ l3_compose/ l4_boundary/  # 实现按 L1–L4 分目录
-│   │   ├── Shapely2DCore_api.cpp
-│   │   └── Shapely2DCore_test.cpp
+│   │   └── Shapely2DCore_api.cpp
 │   ├── Shapely3DCore/              # DLL：3D 点云原子算子与组合（PCL 必选，零 GEOS）
 │   │   ├── CMakeLists.txt
 │   │   ├── BoostCompat.h           # PCL / Boost iostreams 垫片
 │   │   ├── README.md
 │   │   ├── include/                # 一门面类一文件；Shapely3DCore.h 为总入口
 │   │   ├── src/l1_base/ l2_atom/ l3_compose/ l4_boundary/  # FitUtil.h 属 L2
-│   │   ├── Shapely3DCore_api.cpp
-│   │   ├── Shapely3DCore_test.cpp
-│   │   └── Shapely3DCore_bench.cpp
+│   │   └── Shapely3DCore_api.cpp
 │   ├── Image2DAlg/                 # DLL：2D 宿主契约、标定、组合流水线、70 节点入口
 │   │   ├── CMakeLists.txt
 │   │   ├── include/Image2DAlg_api.h / Image2DAlg_Calib.h
 │   │   ├── Image2DAlg_api.cpp / Image2DAlg_Ops.cpp / Image2DAlg_Calib.cpp
 │   │   ├── Image2DAlg_test.cpp / Image2DAlg_CalibTest.cpp
 │   │   └── README.md
-│   ├── Point3DAlg/                 # DLL：3D 宿主契约、SICK 接入、33 节点入口、tools
+│   ├── Point3DAlg/                 # DLL：3D 宿主契约、SICK 接入、34 节点入口、tools
 │   │   ├── CMakeLists.txt
 │   │   ├── include/                # Point3DAlg_api.h（P1）、Point3DAlg_SickApi.h（P2 对外）
 │   │   ├── sick/                   # P2 接入：SICK 读取实现；C++ 类降为内部实现，不导出
 │   │   ├── facade/                 # P3 门面与桥接：method 映射、错误码转换、输出封包
 │   │   ├── tools/                  # P4：领域业务流程（DomeFit / DomeFitBase / RegionPlaneFit / CircleFit / CloudDiff / Profile / BumpReport / Regist*）
 │   │   ├── Point3DAlg_CloudOps.cpp # P3 入口，算法实现下沉 Core
-│   │   ├── Point3DAlg_test.cpp
 │   │   └── README.md
 │   ├── BusinessAlg/                # DLL：跨维业务编排、2 节点入口
 │   │   ├── CMakeLists.txt
 │   │   ├── include/BusinessAlg_api.h
-│   │   ├── BusinessAlg_Region.cpp
-│   │   └── BusinessAlg_test.cpp
+│   │   └── BusinessAlg_Region.cpp
 │   └── ShapelyAlg/                 # 旧聚合库源码目录：不再构建 DLL；G4 通过门槛后删除
 ├── docs/                           # 文档（架构设计/接口文档/HOST_VERIFY/PLUGIN_DEV/THIRD_PARTY_OPS 等）
 └── scripts/
@@ -81,7 +75,7 @@
     └── make_delivery_checklist.py  # 交付清单（6 DLL 等）
 ```
 
-项目不含 `integration/` 目录与 ComUI 集成层运行时代码；对外接口算子以 `@comui-node` 注释标注节点（约 105 个）。
+项目不含 `integration/` 目录与 ComUI 集成层运行时代码；对外接口算子以 `@comui-node` 注释标注节点（约 106 个）。
 
 ### 1.1 模块表（对齐架构 §3.2）
 
@@ -139,7 +133,7 @@
 ### 1.4 算法与 UI 隔离原则
 
 - **算法模块零 UI 痕迹**：`Shapely2DCore` / `Shapely3DCore` / `CommonAlg` / `Image2DAlg` / `Point3DAlg` / `BusinessAlg` 的源码不 include 任何 ComUI 头、不感知宿主协议。
-- **没有 ComUI 集成层运行时代码**：项目不含 `integration/` 目录；ComUI 节点信息仅以 `@comui-node` 注释标注在**对外接口算子**上（约 105 个，唯一事实源，清单见 `docs/接口文档.md` §9），供宿主侧生成节点描述。编译产物仍是算法 DLL。
+- **没有 ComUI 集成层运行时代码**：项目不含 `integration/` 目录；ComUI 节点信息仅以 `@comui-node` 注释标注在**对外接口算子**上（约 106 个，唯一事实源，清单见 `docs/接口文档.md` §9），供宿主侧生成节点描述。编译产物仍是算法 DLL。
 - **完全不需要 ComUI 时**：算法库、测试、demo 照常工作，无需任何适配层开关。
 
 ### 1.5 同构建矩阵（架构不变量，对齐架构 §3.4）
@@ -332,17 +326,17 @@ P3 源码中的错误码字面量只允许使用 `ALGO_OK` / `ALGO_ERR_*` 枚举
 ### 7.1 日常开发
 
 ```bash
-mkdir build && cd build
-cmake ..
-cmake --build . --config Release
-# 产物在 build/output/Release/（cwd=build 时即 ./output/Release）
+cmake -S src -B build                     # source 选 src/（仓库根无 CMakeLists.txt）
+cmake --build build --config Release
+# 产物在仓库根 output/（ALG_OUTPUT_DIR = ${ALG_REPO_ROOT}/output；Debug 在 output/Debug/）
 ```
 
 ### 7.2 发布部署（含第三方依赖）
 
 ```bash
-cmake --build . --config Release --target deploy_all
-# 直接拷贝 build/output/Release/ 到 comdll/algo/<名称>/
+cmake --build build --config Release      # 无 deploy_all 目标
+# POST_BUILD 已把第三方运行时（pcl/opencv/geos/OpenNI2 等）自动拷进 output/
+# 直接把仓库根 output/ 平铺拷贝到 comdll/algo/<名称>/（按 §1.3 部署矩阵裁剪）
 ```
 
 按 §1.3 部署矩阵选择 2D / 3D / 全量档；2D 档不含 PCL 运行时，3D 档不含 GEOS 运行时。
@@ -357,12 +351,12 @@ ninja deploy_all
 
 ## 8. `@comui-node` 标注规范
 
-`@comui-node` 标注只是**对外接口算子上的注释**，是节点信息的唯一事实源（约 105 个）。项目不含 ComUI 集成层运行时代码，也没有 `integration/` 目录与 `*.node.json` 文件；节点清单由算子注释生成，见 `docs/接口文档.md` §9。
+`@comui-node` 标注只是**对外接口算子上的注释**，是节点信息的唯一事实源（约 106 个）。项目不含 ComUI 集成层运行时代码，也没有 `integration/` 目录与 `*.node.json` 文件；节点清单由算子注释生成，见 `docs/接口文档.md` §9。
 
 ### 8.1 标注位置
 
 - 位置：直接写在对外接口算子的实现/声明处，用 `// @comui-node-begin` / `// @comui-node-end` 包围。
-- 数量：约 105 个，其中 image2d 70、point3d 34、business 2。
+- 数量：约 106 个，其中 image2d 70、point3d 34、business 2。
 
 ### 8.2 必填信息
 
@@ -469,6 +463,6 @@ dumpbin /dependents Shapely3DCore.dll   # 不得出现 geos*.dll
 ## 13. 实现状态标注
 
 - 本文只规定规则；实现完成度以 `scripts/verify_build_machine/` 的最近一次验收报告为准。
-- 本机已具备 MSVC 14.44 工具链与 `dumpbin`。最近一次全量验收结果：6 个 DLL 编译成功、ctest 20/20 PASS、AlgoMeta M1–M10 10/10 PASS（0 SKIP）、静态编译审计 0 BLOCKER / 0 WARNING、注入测试 12/12。
+- 本机已具备 MSVC 14.44 工具链与 `dumpbin`。最近一次全量验收结果：6 个 DLL 编译成功、`output/` 下 9 个回归 exe 共 821 断言全过、AlgoMeta PASS=8 / SKIP=2 / FAIL=0（M1/M5 因 PCL 相关项未启用而跳过）；`scripts/static_build_audit.py` 可复跑静态编译审计，结论以其输出为准。
 - 验收入口为 `scripts/verify_build_machine/verify.cmd`；需要显式指定 `ALGO_VERIFY_VCVARS64` 指向 `vcvars64.bat`（沙箱环境无法调用 `vswhere.exe`）。
 - 架构 §7.2 基准回填与 §12【二期】条目不在当前验收范围。

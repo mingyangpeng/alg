@@ -8,7 +8,10 @@
 //
 // 说明：本头文件 include Point3DAlg_SickReader.h（含 C++ 类），**仅限 C++
 // 宿主 include**；纯 C 宿主请按 Point3DAlg_SickConfig / Point3DAlg_StitchQualityResult
-// 的 POD 布局自行映射（两结构均为平铺数值字段，无指针成员）。
+// 的 POD 布局自行映射：两结构均**无指针成员**、字段平铺，按声明顺序逐字段对齐
+// 即可；但 Point3DAlg_StitchQualityResult 带用户声明的构造函数（类内定义，负责
+// 清零），对 C++ 侧**非** trivially-copyable、**非**聚合体——C 宿主按布局映射
+// 无碍，C++ 侧勿假设可整体 memcpy 搬运。
 //
 // 错误码口径（本文件全部接口，与既有 ReadSickCloud 家族对齐，**不使用**
 // 点云计算族的 -3=参数越界/-4=内存 全局约定，避免同 DLL 内歧义）：
@@ -21,9 +24,17 @@
 //      分配失败——与 ReadSickCloud 的 -4 口径一致）
 //   -99 未预期异常兜底（本层全捕获，不跨 DLL）
 //
-// 内存约定：全部 out_* 缓冲由本库 malloc，统一用 Point3DAlg_FreeBuffer
-// 释放（Point3DAlg_api.h）；均为**独立副本**（非类内部缓冲），释放后句柄
-// 仍可用。输出指针在出错时统一置 NULL/0。
+// 内存约定：凡 out_* 是缓冲（指针/数组）的接口，缓冲由本库 malloc，统一用
+// Point3DAlg_FreeBuffer 释放（Point3DAlg_api.h）；均为**独立副本**（非类内部
+// 缓冲），释放后句柄仍可用。
+// 失败时输出状态（逐接口，勿一概而论）：
+//   GetSickRowY / GetSickRaw / GetSickIntensity / GetFovBoxes —— 入口即置
+//     NULL/0，任何失败路径都不留部分交付（GetSickRaw 的 encoder malloc 失败
+//     会回收已拷贝的 raw，GetSickIntensity 的逐点缓冲失败同样回收 img）；
+//   GetSickInfo —— 无 malloc、无缓冲，各字段**成功才写**；失败时调用方变量保持
+//     原值（不置 0），须先看返回码再取用；
+//   StitchQuality —— 结果写调用方栈结构体（库不 malloc），库内先把 *out 重置为
+//     全 0 再填充；失败时全 0 但**无区分度**，同样只看返回码。
 //
 // 节点化状态（对照 scripts/_coverage_matrix.md §二）：
 //   句柄族 CreateSickReader / LoadRawInto / FreeSickReader —— C API only（不透明
@@ -52,10 +63,35 @@
 //   }
 //   Point3DAlg_FreeSickReader(h);   // 释放后 h 立即失效，不可重复 Free
 //
-// 接口选择（按需求直达，无需顺序调用全部查询）：
-//   尺寸/相机数/强度有无 → GetSickInfo；每行中心 Y(mm) → GetSickRowY；
-//   原始 uint16 高度图 + 编码器 → GetSickRaw；uint8 强度图 + 逐点强度 → GetSickIntensity；
-//   多相机拼接质量统计 → StitchQuality；FOV 矩形坐标 → GetFovBoxes。
+// 接口选择（按需求直达，无需顺序调用全部查询；下列示例前置均为
+//   「② CreateSickReader 非 NULL + ③ LoadRawInto 返回 0」）：
+//   尺寸/相机数/强度有无 → GetSickInfo：
+//     int w = 0, dev = 0, has_int = 0; long long rows = 0, sr = 0, sc = 0;
+//     if (Point3DAlg_GetSickInfo(h, &w, &rows, &sr, &sc, &dev, &has_int) == 0) { ... }
+//   每行中心 Y(mm) → GetSickRowY（库 malloc，FreeBuffer 释放）：
+//     double* row_y = NULL; int n_y = 0;
+//     if (Point3DAlg_GetSickRowY(h, &row_y, &n_y) == 0) { ...row_y[0..n_y-1]...;
+//         Point3DAlg_FreeBuffer(row_y); row_y = NULL; }
+//   原始 uint16 高度图 + 编码器 → GetSickRaw（首次调用一次性懒构建；两块缓冲各自释放）：
+//     unsigned short* raw = NULL; int* enc = NULL; int w = 0; long long rows = 0;
+//     if (Point3DAlg_GetSickRaw(h, &raw, &w, &rows, &enc) == 0) { ...raw/enc...;
+//         Point3DAlg_FreeBuffer(raw); Point3DAlg_FreeBuffer(enc); }
+//       // 只要其一时另一个指针传 NULL（out_raw/out_encoder 允许各自为 NULL）
+//   uint8 强度图 + 逐点强度 → GetSickIntensity（.dat 无强度通道 → -2）：
+//     unsigned char* img = NULL; int iw = 0; long long ih = 0;
+//     unsigned char* ci = NULL; int np = 0;
+//     if (Point3DAlg_GetSickIntensity(h, &img, &iw, &ih, &ci, &np) == 0) { ...;
+//         Point3DAlg_FreeBuffer(img); Point3DAlg_FreeBuffer(ci); }
+//       // 只取强度图时最后两参传 NULL, NULL（按对生效，两出参均不填充）
+//   多相机拼接质量统计 → StitchQuality（需 >=2 台相机，单相机 -2；结果在栈结构体）：
+//     Point3DAlg_StitchQualityResult q;   // ctor 已清零，库不 malloc
+//     if (Point3DAlg_StitchQuality(h, 0.05, &q) == 0)
+//         { ...q.pairs / q.dh_mean / q.dh_sigma / q.dh_max_abs / q.outlier / q.outlier_ratio... }
+//   FOV 矩形坐标 → GetFovBoxes（两块独立缓冲，各自 FreeBuffer）：
+//     int* rects = NULL; int* ids = NULL; int n_box = 0;
+//     if (Point3DAlg_GetFovBoxes(h, &rects, &ids, &n_box) == 0) {
+//         /* 第 k 框：rects[4k..4k+3] = {x, y, w, h}，ids[k] = FOV id */
+//         Point3DAlg_FreeBuffer(rects); Point3DAlg_FreeBuffer(ids); }
 
 #include "AlgExport.h"
 #include "Point3DAlg_SickReader.h"   // Point3DAlg_SickConfig / StitchQualityResult
@@ -102,7 +138,7 @@ POINT3DALG_EXPORT void Point3DAlg_FreeSickReader(Point3DAlg_SickReaderH handle);
 // 读取器尺寸与状态。LoadRaw 之后即可取 width/rows/device_count/has_intensity；
 // stitch_rows/stitch_cols 需 GetDepth 之后（未生成时输出 0，本接口不触发拼接）。
 // 各 out_* 允许单独为 NULL（只取关心的字段）；handle NULL → -1；未加载数据
-// （从未成功 LoadRawInto）→ -2。
+// （从未成功 LoadRawInto）→ -2。失败时不改写任何已传入变量（成功才写）。
 // 输出：out_width=每行轮廓像素数（2560）；out_rows=原始总行数（相机 0）；
 //   out_stitch_rows/out_stitch_cols=拼接深度图行/列数；out_device_count=相机数；
 //   out_has_intensity=1 当前 .dat 含强度通道 / 0 无。

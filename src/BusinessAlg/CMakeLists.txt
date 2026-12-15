@@ -19,6 +19,7 @@ add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/Shapely2DCore/include   # Geom.h（2D 门面）
     ${CMAKE_SOURCE_DIR}/Shapely3DCore/include   # StereoCore.h（3D 门面）
+    ${CMAKE_SOURCE_DIR}/Point3DAlg/tools        # Point3DAlg_DomeFit.h（bump 语义内核，tools 层私有）
 )
 
 # 导出宏 + 可见性设置

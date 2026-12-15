@@ -313,6 +313,55 @@ bool RunFpfhRansac(const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& src,
     return true;
 }
 
+// 全局特征配准（1.12.0，策略 10）：体素下采样 → 半径法线 → FPFH → SAC-IA。
+// 全链路走 3DCore 门面（filterVoxelGrid / featureNormalEstimationRadius /
+// featureFPFH / registFeatureMatching），不在此重复实现特征与采样一致性。
+// 与策略 4 的差别：4 是旧的自建 PCL 流水线（KSearch/半径混用、不含退化拦截），
+// 本策略用 Open3D Hybrid 语义的半径法线 + 门面的 NaN 特征拦截，且不使用
+// s->transform 初值（纯全局粗配准，结果接 1/3/7 精修）。
+bool RunGlobalFeature(const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& src,
+                      const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& dst,
+                      double max_dist, Eigen::Matrix4f& T_out, std::string& msg)
+{
+    using CP = shapely::CloudProcessor<pcl::PointXYZ>;
+
+    // 粗配准只关心大尺度结构：体素边长取对应距离的一半（与策略 4 同口径，
+    // 下限 0.1 防极小阈值把点云降成个位数点）。
+    const double voxel = std::max(max_dist * 0.5, 0.1);
+    CP::CloudPtr s_down = CP::filterVoxelGrid(src, voxel);
+    CP::CloudPtr d_down = CP::filterVoxelGrid(dst, voxel);
+    if (!s_down || !d_down || s_down->size() < 20 || d_down->size() < 20) {
+        msg = "全局配准下采样后点数不足";
+        return false;
+    }
+
+    // 法线 / FPFH 半径：体素 × 5（点云平均间距的 5~10 倍是 Open3D/PCL 的典型取值）
+    const double radius = voxel * 5.0;
+    auto ns = CP::featureNormalEstimationRadius(s_down, radius, 30);
+    auto nd = CP::featureNormalEstimationRadius(d_down, radius, 30);
+    if (!ns || !nd) {
+        msg = "全局配准法线估计失败";
+        return false;
+    }
+    auto fs = CP::featureFPFH(s_down, ns, radius);
+    auto fd = CP::featureFPFH(d_down, nd, radius);
+    if (!fs || !fd) {
+        msg = "全局配准 FPFH 特征退化（法线无效或点云过稀）";
+        return false;
+    }
+
+    // 采样最小间距 = 体素；对应点阈值放宽到 max_dist × 3：粗配准阶段配准残差
+    // 天然大于精配准阈值，收得太紧会拒掉正确候选。
+    float T16[16];
+    if (!CP::registFeatureMatching(s_down, d_down, fs, fd, voxel, max_dist * 3.0, T16)) {
+        msg = "全局特征配准未收敛（特征区分度不足？）";
+        return false;
+    }
+    T_out = ToEigen(T16);
+    msg = "GlobalFeature 全局粗配准完成（建议接 ICP 精修）";
+    return true;
+}
+
 } // namespace
 
 extern "C" {
@@ -334,6 +383,9 @@ int Point3DAlg_RegistStrategyName(int strategy, char* buf, int32_t cap)
     case POINT3DALG_REGIST_NDT:         name = "NDT"; break;
     case POINT3DALG_REGIST_PCA:         name = "PCA-主轴粗配准"; break;
     case POINT3DALG_REGIST_MULTISCALE:  name = "MultiscaleICP-金字塔"; break;
+    case POINT3DALG_REGIST_ICP_ROBUST_HUBER: name = "RobustICP-Huber"; break;
+    case POINT3DALG_REGIST_ICP_ROBUST_TUKEY: name = "RobustICP-Tukey"; break;
+    case POINT3DALG_REGIST_GLOBAL_FEATURE:   name = "GlobalFeature-全局粗配准"; break;
     default: break;
     }
     SetMessage(buf, (size_t)cap, name);
@@ -632,6 +684,34 @@ int Point3DAlg_RegistRun(const Point3DAlg_RegistSession* s,
             }
             T = ToEigen(T16);
             msg = "MultiscaleICP";
+            break;
+        }
+        case POINT3DALG_REGIST_ICP_ROBUST_HUBER:
+        case POINT3DALG_REGIST_ICP_ROBUST_TUKEY: {
+            const int kernel = (s->strategy == POINT3DALG_REGIST_ICP_ROBUST_HUBER) ? 0 : 1;
+            float T16[16];
+            std::memcpy(T16, s->transform, sizeof(T16));
+            // median_factor：复用 fitness_epsilon 通道无语义关联——按约定固定
+            // 3.0（中位距离×3 截断），依赖 params->max_correspondence_dist 硬截断
+            if (!shapely::CloudProcessor<pcl::PointXYZ>::registICPRobust(
+                    src, dst, max_dist, kernel, 3.0, T16, s->transform,
+                    params->max_iteration)) {
+                msg = (kernel == 0) ? "稳健 ICP(Huber) 未收敛" : "稳健 ICP(Tukey) 未收敛";
+                break;
+            }
+            T = ToEigen(T16);
+            msg = (kernel == 0) ? "RobustICP-Huber" : "RobustICP-Tukey";
+            break;
+        }
+        case POINT3DALG_REGIST_GLOBAL_FEATURE: {
+            // 纯全局粗配准：不使用 s->transform 初值（大位姿未知场景），
+            // 失败按 ALGO_ERR_EMPTY 报（与策略 4/6 的失败口径一致）
+            if (!RunGlobalFeature(src, dst, max_dist, T, msg)) {
+                SetMessage(step.message, sizeof(step.message), msg.c_str());
+                return finish(ALGO_ERR_EMPTY);
+            }
+            fitness = -1.0;   // 下面统一用全量云 EvaluateFitness 评估
+            rmse = -1.0;
             break;
         }
         default:

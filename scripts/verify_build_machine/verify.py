@@ -29,7 +29,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BUILD_DIR = ROOT / "build"
-RELEASE_REL = Path("output/Release")
+# 产物目录与构建目录解耦：CMake 把 RUNTIME_OUTPUT_DIRECTORY 指向
+# ${ALG_REPO_ROOT}/output（src/CMakeLists.txt: ALG_OUTPUT_DIR），
+# Release 平铺在仓库根 output/，Debug 在 output/Debug/；--build-dir 只指 CMake 构建树。
+PRODUCT_DIR = ROOT / "output"
 
 HOST_DLLS = ("Image2DAlg.dll", "Point3DAlg.dll", "BusinessAlg.dll")
 CORE_DLLS = ("Shapely2DCore.dll", "Shapely3DCore.dll")
@@ -688,13 +691,13 @@ def main():
     build_dir = Path(args.build_dir)
     if not build_dir.is_absolute():
         build_dir = ROOT / build_dir
-    out_dir = build_dir / RELEASE_REL
+    out_dir = PRODUCT_DIR
     logs_dir = out_dir / "exports"
     report = Report()
 
     print("仓库根目录: " + ROOT.as_posix())
     print("构建目录  : " + build_dir.as_posix())
-    print("Release   : " + out_dir.as_posix())
+    print("产物目录  : " + out_dir.as_posix())
     print("快照/日志 : " + logs_dir.as_posix())
 
     try:

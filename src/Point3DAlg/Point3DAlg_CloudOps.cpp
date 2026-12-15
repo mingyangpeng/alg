@@ -471,6 +471,21 @@ int FitEllipsoidRansac(const CloudPtr& src, double threshold,
     return CP::fitEllipsoidRansac(src, threshold, coeffs, inlierIdx);
 }
 
+// method 12 公共段：一般二次曲面拟合（1.12.0 新增，Families A）。
+// 与 FitEllipsoidRansac 逐字共用内核（9 点最小样本二次方程 SVD 零空间 +
+// Sampson 一阶近似距离评分 + 两轮内点 LS 精化），唯一差别是**不做椭球合法性
+// 判定**——椭球/双曲面/抛物面/圆柱/圆锥/平面都属二次曲面族，全部为合法输出。
+// 输出 coeffs 10 值 = θ 本体 [a,b,c,f,g,h,p,q,r,d]（‖θ‖=1），对应
+//   a·x²+b·y²+c·z²+2f·yz+2g·zx+2h·xy+2p·x+2q·y+2r·z+d = 0
+// θ 与 −θ 是同一曲面，符号不稳定（调用方比较时需容忍整体翻转）。
+// 仅 RANSAC：fit 取值无关（fit 1/2 回退且参数被忽略，同 method 9/10 先例）。
+// 返回 0 成功；-2 = 剔除后 <9 点 / 全部候选退化 / 精化后内点不足 9。
+int FitQuadricSurface(const CloudPtr& src, double threshold,
+                      std::vector<float>& coeffs, std::vector<int>& inlierIdx)
+{
+    return CP::fitQuadricSurface(src, threshold, coeffs, inlierIdx);
+}
+
 } // namespace
 
 // =====================================================================
@@ -666,6 +681,112 @@ int Point3DAlg_FilterCloud(const Point3DAlg_PointCloud* in, int method,
             if (rc != ALGO_OK) return rc;
             break;   // 汇聚到末尾 FromPcl(dst, out)，不得跳过输出转换
         }
+        case 14: {  // localMaximum：局部最高点（1.10.0 新增，PCL 直调下沉 3DCore）
+            if (!p || n != 1) return -3;
+            const int rc = CP::filterLocalMaximum(src, p[0], dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 15: {  // frustumCulling：视锥裁剪（1.10.0 新增；pose16+hfov+vfov+near+far+可选 keep）
+            if (!p || n < 20 || n > 21) return -3;
+            for (int i = 0; i < 16; ++i)
+                if (!std::isfinite(p[i])) return -3;
+            double pose[16];
+            for (int i = 0; i < 16; ++i)
+                pose[i] = p[i];
+            const bool keep = (n >= 21) ? (p[20] != 0.0) : true;
+            const int rc = CP::filterFrustumCulling(src, pose, p[16], p[17], p[18], p[19],
+                                                    keep, dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 16: {  // cropHull：任意多面体裁剪（1.10.0 新增；V+F+顶点+索引+可选 keep）
+            if (!p || n < 2) return -3;
+            const int nv = ParamInt(p, 0);
+            const int nf = ParamInt(p, 1);
+            if (nv < 4 || nf < 1) return -3;
+            const long long need = 2 + 3LL * nv + 3LL * nf;
+            if (n < need || n > need + 1) return -3;
+            std::vector<shapely::Point3d> verts;
+            verts.reserve((size_t)nv);
+            for (int i = 0; i < nv; ++i) {
+                const double* v = p + 2 + (size_t)i * 3;
+                if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2]))
+                    return -3;
+                verts.push_back(shapely::Point3d{ v[0], v[1], v[2] });
+            }
+            std::vector<int> faces;
+            faces.reserve((size_t)nf * 3);
+            for (int i = 0; i < nf * 3; ++i) {
+                const int idx = ParamInt(p, 2 + nv * 3 + i);
+                if (idx < 0 || idx >= nv) return -3;
+                faces.push_back(idx);
+            }
+            const bool keep = (n > need) ? (p[(size_t)need] != 0.0) : true;
+            const int rc = CP::filterCropHull(src, verts, faces, keep, dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 17: {  // modelOutlierRemoval：按已知模型剔离群（1.10.0 新增；model+C 系数+阈值）
+            if (!p || n < 3) return -3;
+            const int model = ParamInt(p, 0);
+            const int nc = ParamInt(p, 1);
+            if (nc < 1 || n != 3 + nc) return -3;
+            std::vector<double> coeffs;
+            coeffs.reserve((size_t)nc);
+            for (int i = 0; i < nc; ++i) {
+                if (!std::isfinite(p[2 + (size_t)i])) return -3;
+                coeffs.push_back(p[2 + (size_t)i]);
+            }
+            if (!(p[2 + (size_t)nc] > 0.0)) return -3;
+            const int rc = CP::filterModelOutlierRemoval(src, model, coeffs,
+                                                         p[2 + (size_t)nc], dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 18: {  // fastBilateral：快速双边平滑（1.10.0 新增；sigma_s + sigma_r）
+            if (!p || n != 2) return -3;
+            const int rc = CP::filterFastBilateral(src, p[0], p[1], dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 19: {  // shadowPoints：阴影点去除（1.10.0 新增；threshold + k，法线内部估计）
+            if (!p || n != 2) return -3;
+            const int k = ParamInt(p, 1);
+            if (k < 3) return -3;
+            const int rc = CP::filterShadowPoints(src, p[0], k, dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 20: {  // voxelOcclusion：体素遮挡感知降采样（1.10.0 新增；leaf_size）
+            if (!p || n != 1) return -3;
+            const int rc = CP::filterVoxelOcclusion(src, p[0], dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 21: {  // morphological：点云形态学（1.11.0 新增；op + resolution）
+            if (!p || n != 2) return -3;
+            const int op = ParamInt(p, 0);
+            if (op < 0 || op > 3) return -3;
+            const int rc = CP::filterMorphological(src, op, p[1], dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 22: {  // projectModel：任意 SAC 模型投影（1.11.0 新增；model+C 系数）
+            if (!p || n < 3) return -3;
+            const int model = ParamInt(p, 0);
+            const int nc = ParamInt(p, 1);
+            if (nc < 1 || n != 2 + nc) return -3;
+            std::vector<double> coeffs;
+            coeffs.reserve((size_t)nc);
+            for (int i = 0; i < nc; ++i) {
+                if (!std::isfinite(p[2 + (size_t)i])) return -3;
+                coeffs.push_back(p[2 + (size_t)i]);
+            }
+            const int rc = CP::filterProjectModel(src, model, coeffs, dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
 
         default:
             return -3;
@@ -694,8 +815,8 @@ static int CheckIndices(const int* indices, int indices_count, int count)
     return 0;
 }
 
-// 提取/裁剪 5 method（0=byIndices 1=byIndicesInverted 2=cropBox 3=cropOBB
-// 4=cropPolygonROI；indices/params 布局以 api.h 表为准）
+// 提取/裁剪 7 method（0=byIndices 1=byIndicesInverted 2=cropBox 3=cropOBB
+// 4=cropPolygonROI 5=polygonalPrism 6=boundaryPoints；indices/params 布局以 api.h 表为准）
 int Point3DAlg_ExtractCloud(const Point3DAlg_PointCloud* in, int method,
                             const int* indices, int indices_count,
                             const double* params, int param_count,
@@ -762,6 +883,35 @@ int Point3DAlg_ExtractCloud(const Point3DAlg_PointCloud* in, int method,
             for (int i = 0; i + 1 < n; i += 2)
                 poly.push_back(shapely::Point2d{ p[i], p[i + 1] });
             dst = CP::extractByPolygonROI(src, poly);
+            break;
+        }
+        case 5: {   // polygonalPrism：多边形棱柱提取（1.10.0 新增；底面多边形 + 高度带）
+                    // 布局 = 2V 顶点值 + z_min + z_max（V>=3 → param_count 恒为偶数 >=8）
+            if (!p || n < 8 || (n % 2) != 0) return -3;
+            const int nv = (n - 2) / 2;
+            if (nv < 3) return -3;
+            if (!(p[(size_t)nv * 2] < p[(size_t)nv * 2 + 1])) return -3;
+            std::vector<shapely::Point2d> poly;
+            poly.reserve((size_t)nv);
+            for (int i = 0; i < nv; ++i) {
+                if (!std::isfinite(p[(size_t)i * 2]) || !std::isfinite(p[(size_t)i * 2 + 1]))
+                    return -3;
+                poly.push_back(shapely::Point2d{ p[(size_t)i * 2], p[(size_t)i * 2 + 1] });
+            }
+            const int rc = CP::extractPolygonalPrism(src, poly, p[(size_t)nv * 2],
+                                                     p[(size_t)nv * 2 + 1], dst);
+            if (rc != ALGO_OK) return rc;
+            break;
+        }
+        case 6: {   // boundaryPoints：边界点提取（1.11.0 新增；radius + angle_deg）
+                    // 输出 = 边界点子云（复用点云通道：索引在内部 extractByIndices
+                    // 提取为点云，宿主如需索引可对比输入点序推断——与 crop 系同
+                    // "点云出"契约；索引数组跨 C ABI 另需 v2 blob 通道）
+            if (!p || n != 2) return -3;
+            std::vector<int> bnd;
+            const int rc = CP::extractBoundaryPoints(src, p[0], p[1], bnd);
+            if (rc != ALGO_OK) return rc;
+            dst = CP::extractByIndices(src, bnd);
             break;
         }
         default:
@@ -881,7 +1031,7 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
     const int rcIn = CheckInOnly(in);
     if (rcIn != 0)
         return rcIn;
-    if (method < 0 || method > 11 || fit < 0 || fit > 2)
+    if (method < 0 || method > 12 || fit < 0 || fit > 2)
         return -3;
     // method 11（robustPlane）允许 distance_threshold == 0：MathOptim 取 3 × scale 自适应。
     // 其余 method 要求 threshold > 0，保持原口径。
@@ -900,6 +1050,7 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
     case 6: needed = 8; break;
     case 10: needed = 12; break;
     case 11: needed = 4; break;   // robustPlane：a,b,c,d，布局同 method 0
+    case 12: needed = 10; break;   // quadricSurface：θ 10 系数（1.12.0）
     default: needed = 7; break;   // method 2/3/4
     }
     if (!out_coeffs || coeffs_capacity < needed) {
@@ -1063,6 +1214,19 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
                 out_coeffs[i] = (double)coeffs[(size_t)i];
             break;
         }
+        case 12: {  // quadricSurface：[a,b,c,f,g,h,p,q,r,d]（1.12.0 新增；
+                    // 一般二次曲面（椭球/双曲面/抛物面/圆柱/圆锥/平面族），
+                    // 与 method 10 共用 9 点 SVD 零空间 + Sampson 内核但不做椭球
+                    // 合法性判定；输出 θ 本体（‖θ‖=1，θ 与 −θ 同一曲面）；
+                    // 仅 RANSAC：fit 1/2 回退，见 api.h 表与方法说明）
+            std::vector<float> coeffs;
+            if (FitQuadricSurface(src, distance_threshold, coeffs, inlierIdx) != 0 ||
+                coeffs.size() < 10)
+                return -2;
+            for (int i = 0; i < 10; ++i)
+                out_coeffs[i] = (double)coeffs[(size_t)i];
+            break;
+        }
         default: {  // cone：[ax,ay,az, dx,dy,dz, 半开角弧度]（仅 RANSAC）
             std::vector<float> apex, axis;
             double angle = 0.0;
@@ -1105,6 +1269,7 @@ int Point3DAlg_FitModel(const Point3DAlg_PointCloud* in, int method, int fit,
 // 4=planesMulti 5=conditionalEuclidean 6=groundPlane 7=minCut；段数组库 malloc，
 // FreeClouds 释放；逐 method 段语义以 api.h out_segments 注为准）
 int Point3DAlg_SegmentCloud(const Point3DAlg_PointCloud* in, int method,
+                            const Point3DAlg_PointCloud* other,
                             const double* params, int param_count,
                             Point3DAlg_PointCloud** out_segments,
                             int* out_segment_count)
@@ -1116,7 +1281,7 @@ int Point3DAlg_SegmentCloud(const Point3DAlg_PointCloud* in, int method,
     const int rcIn = CheckInOnly(in);
     if (rcIn != 0)
         return rcIn;
-    if (method < 0 || method > 7)
+    if (method < 0 || method > 9)
         return -3;
     const double* p = params;
     const int n = param_count;
@@ -1265,7 +1430,39 @@ int Point3DAlg_SegmentCloud(const Point3DAlg_PointCloud* in, int method,
             break;
         }
 
-        default:    // method 5~7 已在上方显式处理；此处不可达（入口已拦截）
+        case 8: {   // segmentDifferences：双云差异分割（1.10.0 新增；other 入参 + 阈值）
+            // 双云入参：method 6/7 的 in/other 复用通道（other = other 云；
+            // 与 MeasureCloud 的 method 6/7 同一入参约定）
+            if (!other || !other->xyz || other->count <= 0) return -1;
+            if (!p || n != 1) return -3;
+            if (!(p[0] > 0.0)) return -3;
+            CloudPtr target = ToPcl(other);
+            CloudPtr diff;
+            const int rc = CP::segmentDifferences(src, target, p[0], diff);
+            if (rc != ALGO_OK) return rc;
+            parts.push_back(diff);
+            break;
+        }
+
+        case 9: {   // otsuHeight：Otsu 高度自动分割（1.11.0 新增；bins）
+                    // 恒 2 段：[0]=阈值上层（z >= threshold），[1]=下层（允许空段，
+                    // 与 method 0 的 [1] 空段契约同型）；threshold 并入消息通道
+                    // 由调用方从 vals 拿——本层用 params 回填约定外的第三出参无
+                    // ABI 空间，阈值经 [0]/[1] 段点数与消息诊断即可推断
+            if (!p || n != 1) return -3;
+            const int bins = ParamInt(p, 0);
+            if (bins < 2 || bins > 1024) return -3;
+            CloudPtr above, below;
+            double thr = 0.0;
+            const int rc = CP::segmentOtsuHeight(src, bins, above, below, thr);
+            if (rc != ALGO_OK) return rc;
+            (void)thr;   // 阈值暂不外传（ABI v1 无标量通道）；分段语义已完整
+            parts.push_back(above);
+            parts.push_back(below);   // 空段照常入列（FromPcl 输出 {NULL,0}）
+            break;
+        }
+
+        default:    // method 5~9 已在上方显式处理；此处不可达（入口已拦截）
             return -3;
         }
         if (parts.empty())
@@ -1586,8 +1783,58 @@ static bool ParseTwoPlanes(const double* p, int n, float plane1[4], float plane2
     return true;
 }
 
+// 基准平面 + 拟合阈值（5 double）→ float[4] + threshold；返回 false = params 缺失
+static bool ParseOnePlaneAndThreshold(const double* p, int n, float plane[4],
+                                      double& threshold)
+{
+    if (!p || n != 5)
+        return false;
+    for (int i = 0; i < 4; ++i)
+        plane[i] = (float)p[i];
+    threshold = p[4];
+    return true;
+}
+
+// 平面方程归一化（params 允许非单位法向：残差口径要求 |n| = 1，否则峰峰值被
+// |n| 缩放）；返回 false = 法向零/非有限。
+static bool NormalizePlane4(float plane[4])
+{
+    const double l = std::sqrt((double)plane[0] * (double)plane[0] +
+                               (double)plane[1] * (double)plane[1] +
+                               (double)plane[2] * (double)plane[2]);
+    if (!(l >= 1e-12) || !std::isfinite(l))
+        return false;
+    for (int i = 0; i < 4; ++i)
+        plane[i] = (float)((double)plane[i] / l);
+    return true;
+}
+
+// 有符号残差的峰峰值（= 公差带宽度；跳过非有限残差）；false = 无有效点
+static bool PeakToPeak(const std::vector<float>& residuals, double& pv)
+{
+    bool any = false;
+    double lo = 0.0, hi = 0.0;
+    for (float r : residuals) {
+        const double v = (double)r;
+        if (!std::isfinite(v))
+            continue;
+        if (!any) {
+            lo = hi = v;
+            any = true;
+        } else {
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+        }
+    }
+    if (!any)
+        return false;
+    pv = hi - lo;
+    return true;
+}
+
 // 通用度量 8 method（0=AABB 1=OBB 2=质心 3=均值协方差 4=点云距离 5=平面度
-// 6=平面夹角 7=平面交线；out_values 布局以 api.h §9.10 表为准，两段式 capacity）
+// 6=平面夹角 7=平面交线 8=平行度 9=垂直度；out_values 布局以 api.h §9.10
+// 表为准，两段式 capacity）
 int Point3DAlg_MeasureCloud(const Point3DAlg_PointCloud* in,
                             const Point3DAlg_PointCloud* other,
                             int method, const double* params, int param_count,
@@ -1597,7 +1844,7 @@ int Point3DAlg_MeasureCloud(const Point3DAlg_PointCloud* in,
     if (!out_value_count)
         return -1;
     *out_value_count = 0;
-    if (method < 0 || method > 7)
+    if (method < 0 || method > 9)
         return -3;
     // method 6/7 用 params 传两面方程，in/other 忽略（可 NULL）；其余必须有 in
     //（入参校验先于 capacity 检查——空指针优先报 -1）
@@ -1614,6 +1861,7 @@ int Point3DAlg_MeasureCloud(const Point3DAlg_PointCloud* in,
     else if (method == 3) needed = 12;
     else if (method == 4) needed = in->count;
     else if (method == 5) needed = 3;
+    else if (method == 8 || method == 9) needed = 3;   // 平行度/垂直度（1.12.0）
     else needed = (method == 6) ? 1 : 6;
     if (!out_values || values_capacity < needed) {
         *out_value_count = needed;   // 两段式：先查所需长度再分配重调
@@ -1728,6 +1976,41 @@ int Point3DAlg_MeasureCloud(const Point3DAlg_PointCloud* in,
             if (ang < 0.0)
                 return -3;   // 法向非有限/零向量
             out_values[0] = ang;
+            break;
+        }
+        case 8:     // 平行度（1.12.0，GD&T 简化口径）
+        case 9: {   // 垂直度（1.12.0，GD&T 简化口径）
+            // params = [基准平面 a,b,c,d, 拟合阈值]（5 double）；in = 待评曲面点云
+            // 输出 [角度偏差 deg, 对拟合面残差峰峰值 pv, 内点数]
+            //   8 平行度：角度偏差 = 拟合面与基准面夹角（锐角 [0,90]）
+            //   9 垂直度：角度偏差 = |90 − 锐角夹角|
+            // pv 为待评面对**自身拟合平面**的残差峰峰值（形位公差带宽度的一半
+            // 来源）；不自动合成"角度×跨度 + pv"的总公差带——跨度口径随零件
+            // 定义变化，本接口只给原始两量（api.h §9.10 口径）。
+            float datum[4], fitPlane[4];
+            double threshold = 0.0;
+            if (!ParseOnePlaneAndThreshold(p, n, datum, threshold) ||
+                !NormalizePlane4(datum) || !(threshold > 0.0))
+                return -3;
+            CloudPtr src = ToPcl(in);
+            std::vector<float> coeffs;
+            std::vector<int> inliers;
+            if (!CP::fitPlane(src, shapely::FitMethod::RANSAC, threshold, coeffs, inliers) ||
+                coeffs.size() < 4)
+                return -2;
+            for (int i = 0; i < 4; ++i)
+                fitPlane[i] = coeffs[(size_t)i];
+            const double angle = CP::measurePlaneAngle(datum, fitPlane);
+            if (angle < 0.0)
+                return -2;   // 拟合面法向非有限/零向量
+            const double deviation = (method == 8) ? angle : std::fabs(90.0 - angle);
+            std::vector<float> residuals;
+            double pv = 0.0;
+            if (!CP::planeResiduals(src, fitPlane, residuals) || !PeakToPeak(residuals, pv))
+                return -2;
+            out_values[0] = deviation;
+            out_values[1] = pv;
+            out_values[2] = (double)inliers.size();
             break;
         }
         default: {  // planeIntersection：[px,py,pz, dx,dy,dz]

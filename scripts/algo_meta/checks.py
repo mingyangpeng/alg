@@ -50,8 +50,8 @@ def _dll_path(name):
         directories.append(Path(env_dir))
     directories.extend([
         RELEASE_DIR,
+        ROOT / "output" / "Debug",
         ROOT / "build" / "output",
-        ROOT / "build" / "output" / "Debug",
         ROOT / "bin",
     ])
     for directory in directories:
@@ -74,7 +74,7 @@ def _dump_table(name, flag, cache):
         return cache[name]
     path = _dll_path(name)
     if path is None:
-        cache[name] = (None, "未找到 %s（已查 build/output/Release 与 ALGO_META_DLL_DIR）；需先构建 DLL" % name)
+        cache[name] = (None, "未找到 %s（已查仓库根 output/ 与 ALGO_META_DLL_DIR）；需先构建 DLL" % name)
         return cache[name]
     output = run_dumpbin(dumpbin, flag, path)
     if output is None:

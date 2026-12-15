@@ -4,9 +4,9 @@
 // ============================================================================
 // Image2DAlg —— 通用 2D 图像算法库 C 接口（本头文件即接口权威文档）
 // ============================================================================
-// 定位：ShapelyAlg::ImageProcessor 的上层封装——图像算子一律复用基础库实现，
+// 定位：shapely::ImageProcessor（Shapely2DCore L2）的上层封装——图像算子一律复用基础库实现，
 //       本层只负责参数语义（通道/尺寸/模式）、C 容器与 cv::Mat 转换、
-//       测量结果结构组装。运行期依赖 ShapelyAlg.dll（及其 PCL/GEOS/OpenCV 运行时）。
+//       测量结果结构组装。运行期依赖 Shapely2DCore.dll（及其 GEOS/OpenCV 运行时，零 PCL）。
 //
 // 版本历史：
 //   1.0.0  基础层（GetVersion / Init / Cleanup / FreeImage / ReadImage）
@@ -19,7 +19,7 @@
 //   1.7.0  + WarpAffine / WarpPerspective / HSVThresholdWrap
 //   1.8.0  + 模板匹配增强（Masked/Rotated/FindAllMatches/Ex 尺度×角度）+
 //            拟合扩展（FitCircleEx/Robust/Ellipse/Rect/Poly）——封装
-//            ShapelyAlg::ImageProcessor 20/21 节新算子，本层零重复实现
+//            ImageProcessor（Shapely2DCore）20/21 节新算子，本层零重复实现
 //   1.9.0  + HoughLinesP / HoughCircles（封装 23 节霍夫检测）
 //   1.10.0 + FindAllMatchesEx（多目标×旋转×尺度阵列全检，全局 NMS）+
 //            MatchTemplateSubPix（亚像素对位）
@@ -80,6 +80,12 @@
 //            FitEllipseDirect 椭圆 Direct 拟合（Fitzgibbon 直接最小二乘，
 //            偏心修正）——来源：批次 D 5.4：2D 稳健拟合变体
 //
+//   2.8.1  + ReadImage 位深守卫（缺陷修复，无新导出）：拒绝非 8 位输入
+//            （位深 != CV_8U → -3）。旧实现在 IMREAD_UNCHANGED 下读 16 位 TIFF/PNG 会得到
+//            CV_16U×4 的 Mat，而输出容器 data 是 uint8_t*、按 w*h*4 字节拷贝
+//            → 只拷了 1/2 数据、像素按字节错位且 rc=0 静默返回畸形图。深度图
+//            （16 位 TIFF/PNG）请走 Point3DAlg_LoadDepthImage（§9.13a）。
+//
 // 【通道语义】Image2DAlg_Image.channels 支持 1（灰度）/ 3（BGR）/ 4（BGRA），
 //   data 为紧排像素（行步长 = width * channels，无对齐填充）：
 //   * 通用算子保持输入真实通道数（1→1、3→3、4→4，alpha 随通道参与运算）；
@@ -100,9 +106,16 @@
 //   -99  OpenCV 内部异常（已在 C 边界统一捕获，异常不跨 DLL）
 //
 // 【内存规则】
-//   * out_image->data 与测量结果数组一律由本库 malloc 分配；
-//   * 图像缓冲用 Image2DAlg_FreeImage 释放（置空 data）；测量数组用对应
-//     FreeBlobs / FreeContours / FreeDefects 释放（free 指针本身，调用方自行置空）；
+//   * out_image->data 与结果数组由本库 malloc 分配；少数「调用方预分配缓冲」接口
+//     不 malloc（如 FitCircleBatch 的 out_fits/out_valid、ProjectPoints 与
+//     CalibReprojectionStats 的 out_pts/out_errors），其注释逐个注明；
+//   * 图像缓冲用 Image2DAlg_FreeImage 释放（free data 并置空 data；NULL 安全）；
+//   * 结果数组用各自的 per-type Free* 释放（free 指针本身，调用方自行置空）：
+//     FreeBlobs / FreeBlobFeatures / FreeContours / FreeDefects / FreeCircles /
+//     FreeCirclesHough / FreeEllipses / FreeRectFits / FreeLineFits / FreeLines /
+//     FreeInliers / FreePoint2f / FreeMatches / FreeMatchesEx / FreeOrbMatches；
+//   * 两个特例：FreeContourPoints 取 (xy, offsets) **两个**指针；FreeDescriptors 取
+//     结构体指针、只 free 其 data/fdata（结构体本身归调用方）；
 //   * 输入容器仅作只读视图，算子不修改输入，生命周期归调用方。
 //
 // 【线程性】算子无共享状态，可多线程并发调用（Init/Cleanup 仅维护占位标志，
@@ -129,23 +142,32 @@ extern "C" {
 
 // ---------------- 基础层 ----------------
 
-/// 返回库版本号（语义化 "主.次.补丁"，如 "1.4.0"）。
-/// 新增接口 → 次版本 +1；行为修正 → 补丁 +1。返回静态字符串，无需释放。
+/// 返回库版本号（语义化 "主.次.补丁"，如 "2.8.1"）。
+/// 新增接口 → 次版本 +1；行为修正 → 补丁 +1。
+/// 返回：非 NULL 静态字符串常量（当前 "2.8.1"），进程生存期内有效，调用方不得 free。
 IMAGE2DALG_EXPORT const char* Image2DAlg_GetVersion(void);
 
 /// 返回本 DLL 编译时锁定的 ABI 版本（ALGO_ABI_VERSION，初始 1）。
 /// 宿主/能力层 Init 握手逐项比对；不等即拒绝服务（REL4）。
+/// 返回：编译期常量（当前 1），恒有值、无失败路径。
 IMAGE2DALG_EXPORT uint32_t Image2DAlg_GetAbiVersion(void);
 
 /// 返回构建信息静态字符串：编译器版本、运行时库、C++ 标准、第三方版本、ABI 版本。
 /// 无需释放；同构建矩阵下 6 个 DLL 的串逐项一致（§3.4）。
+/// 返回：非 NULL 静态字符串常量（形如 "MSVC 19.4x/x64/.../ABI=1"），进程生存期内有效，
+///       调用方不得 free；仅用于诊断与握手比对，不承载业务语义。
 IMAGE2DALG_EXPORT const char* Image2DAlg_GetBuildInfo(void);
 
-/// 初始化（占位实现：仅置位一个无功能影响的内部标志；算子无共享状态，可直接调用）。
-/// @return 恒 0；重复调用幂等。
+/// 初始化：与本 DLL 的唯一依赖 CommonAlg 做同构建矩阵握手——逐项比对 ABI 版本与
+/// 构建信息串（不等即写 Error 日志并拒绝服务，§3.4）。
+/// 算子本身无共享状态，不调 Init 也能直接调用；Init 只负责依赖一致性把关。
+/// 幂等：握手只在首次调用执行（g_initialized 缓存结果）。
+/// @return 0 成功；-3（ALGO_ERR_PARAM）依赖 CommonAlg 的 ABI 版本或构建信息串与本 DLL
+///         不一致——此时其他算子不应继续调用，须先同步部署同一构建矩阵的 DLL。
 IMAGE2DALG_EXPORT int Image2DAlg_Init(void);
 
-/// 反初始化（占位实现，与 Init 配对无实际副作用）。
+/// 反初始化：只清除 Init 的记录，使下一次 Init 重新握手。
+/// 不卸载 DLL、不释放任何算子资源（算子无全局缓冲），故无返回值、无失败路径。
 IMAGE2DALG_EXPORT void Image2DAlg_Cleanup(void);
 
 /// 图像容器（紧排，行主序）。
@@ -179,7 +201,10 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeImage(Image2DAlg_Image* image);
 /// [in]  img_path   文件路径（ANSI 编码；支持 png / tiff / jpg / jpeg）
 /// [out] out_image  固定输出 BGRA 4 通道（模块唯一强制 4 通道的接口，宿主契约）
 /// @return 0 成功；-1 空指针；-2 打开失败（路径不存在/格式不支持）；
-///         -3 源图通道数不支持（如 2 通道）；-4 内存不足。
+///         -3 源图通道数不支持（如 2 通道）**或位深不是 8 位**（16 位 TIFF/PNG、
+///            32 位浮点图等深度图/HDR——本接口输出契约是 8 位 BGRA，16 位数据
+///            会被截断/错位；深度图请用 Point3DAlg_LoadDepthImage）；
+///         -4 内存不足。
 IMAGE2DALG_EXPORT int Image2DAlg_ReadImage(const char* img_path, Image2DAlg_Image* out_image);
 
 // ---------------- 通用处理（image → image） ----------------
@@ -201,6 +226,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_ReadImage(const char* img_path, Image2DAlg_Imag
 
 /// 灰度化。BGR → 灰度（OpenCV 系数 0.114B + 0.587G + 0.299R）；BGRA 丢弃 alpha。
 /// 输入 1 通道时原样拷贝输出。输出 1 通道。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足（输出缓冲 malloc 失败）；
+///       -99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_ToGray(const Image2DAlg_Image* in, Image2DAlg_Image* out);
 
 // @comui-node-begin
@@ -224,6 +251,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_ToGray(const Image2DAlg_Image* in, Image2DAlg_I
 /// [in]  gamma   曲线指数（输出 = 255*(v/255)^(1/gamma)）；< 0.05 时钳制为 0.05；
 ///               1.0 = 恒等；>1 提亮、<1 压暗。
 /// 输出通道与输入一致（每通道独立查表）。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足（输出缓冲 malloc 失败）；
+///       -99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Gamma(const Image2DAlg_Image* in, double gamma,
                                        Image2DAlg_Image* out);
 
@@ -257,6 +286,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Gamma(const Image2DAlg_Image* in, double gamma,
 /// [in]  block_size  自适应窗口边长（mode 3/4 有效；偶数自动补奇，最小 3）
 /// [in]  C           自适应偏移常数（从邻域均值/加权均值中减去）
 /// 彩色输入内部先转灰度。光照不均场景用 3/4，双峰直方图用 2。
+/// 返回：0 成功；-1 空指针/空图；-3 mode 不在 0~4 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Threshold(const Image2DAlg_Image* in, int mode,
                                            double thresh, double maxval,
                                            int block_size, double C,
@@ -309,6 +340,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Threshold(const Image2DAlg_Image* in, int mode,
 /// [in] C          自适应偏移常数（mode 3/4 有效）
 /// [in] invert     0 不反转；非 0 对最终结果逐像素取反（v -> 255 - v），对所有 mode 生效
 /// 彩色输入内部先转灰度（保持 ToGray 现有方法不变）。输出 1 通道。
+/// 返回：0 成功；-1 空指针/空图；-3 mode 不在 0~10、mode 8/9/10 下 thresh2 < thresh、
+///       通道数非 1/3/4；-4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Binarize(const Image2DAlg_Image* in, int mode,
                                           double thresh, double thresh2,
                                           double maxval, double mid_val,
@@ -341,6 +374,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Binarize(const Image2DAlg_Image* in, int mode,
 /// [in]  sigma1   高斯：X 方向 sigma（0 = 由 ksize 推导）；双边：sigmaColor
 /// [in]  sigma2   高斯：Y 方向 sigma（0 = 同 sigma1）；双边：sigmaSpace
 /// 4 通道双边内部拆 BGR 处理并保留 alpha（OpenCV 双边不支持 4 通道）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~2 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Blur(const Image2DAlg_Image* in, int method, int ksize,
                                       double sigma1, double sigma2, Image2DAlg_Image* out);
 
@@ -371,6 +406,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Blur(const Image2DAlg_Image* in, int method, in
 /// [in]  ksize       结构元边长（自动补奇，>= 1）
 /// [in]  iterations  重复次数（< 1 按 1 处理）
 /// 开运算去噪点、闭运算填小孔、梯度取轮廓、顶帽/黑帽提亮/暗细节。
+/// 返回：0 成功；-1 空指针/空图；-3 op 不在 0~6、shape 不在 0~2 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Morphology(const Image2DAlg_Image* in, int op, int shape,
                                             int ksize, int iterations, Image2DAlg_Image* out);
 
@@ -396,6 +433,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Morphology(const Image2DAlg_Image* in, int op, 
 /// [in]  threshold1  滞后阈值下限（弱边缘）
 /// [in]  threshold2  滞后阈值上限（强边缘）；经验取 2~3 倍 threshold1
 /// 彩色输入先转灰度。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足（输出缓冲 malloc 失败）；
+///       -99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Canny(const Image2DAlg_Image* in,
                                        double threshold1, double threshold2,
                                        Image2DAlg_Image* out);
@@ -423,6 +462,9 @@ IMAGE2DALG_EXPORT int Image2DAlg_Canny(const Image2DAlg_Image* in,
 /// [in]  dx/dy   求导阶数（dx + dy >= 1，否则 OpenCV 异常 → -99）
 /// [in]  ksize   核边长 1/3/5/7，其他取值 → -99
 /// 内部 CV_16S 求导后取绝对值缩放，避免负梯度截断。彩色输入先转灰度。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足（输出缓冲 malloc
+///       失败）；-99 OpenCV 异常（dx+dy < 1 或 ksize 非 1/3/5/7 亦落此档——
+///       OpenCV 断言经 C 边界统一捕获）。
 IMAGE2DALG_EXPORT int Image2DAlg_Sobel(const Image2DAlg_Image* in,
                                        int dx, int dy, int ksize,
                                        Image2DAlg_Image* out);
@@ -450,6 +492,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Sobel(const Image2DAlg_Image* in,
 /// [in]  out_width/out_height  目标尺寸（<= 0 → -3）
 /// [in]  interpolation         cv::InterpolationFlags：0 近邻 / 1 线性（默认）/
 ///                             2 立方 / 3 面积 / 4 Lanczos4
+/// 返回：0 成功；-1 空指针/空图；-3 out_width/out_height <= 0 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Resize(const Image2DAlg_Image* in,
                                         int out_width, int out_height, int interpolation,
                                         Image2DAlg_Image* out);
@@ -477,6 +521,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Resize(const Image2DAlg_Image* in,
 /// 裁剪 ROI（输出通道与输入一致）。
 /// [in]  x/y/width/height  目标区域；越界部分自动钳制到图内；
 ///                         与图像无交集（空结果）→ -3。
+/// 返回：0 成功；-1 空指针/空图；-3 ROI 钳制后与图像无交集（空结果）或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Crop(const Image2DAlg_Image* in,
                                       int x, int y, int width, int height,
                                       Image2DAlg_Image* out);
@@ -506,6 +552,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Crop(const Image2DAlg_Image* in,
 ///                       负值 = 中心对称翻转）
 /// [in]  interpolation  同 Resize
 /// 旋转后超出原图范围的部分填 0（黑）。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足（输出缓冲 malloc 失败）；
+///       -99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Rotate(const Image2DAlg_Image* in, double angle, double scale,
                                         int interpolation, Image2DAlg_Image* out);
 
@@ -534,6 +582,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Rotate(const Image2DAlg_Image* in, double angle
 /// [in]  tile_size  CLAHE 分块边长（<= 0 取 8）
 /// 通道行为：method 0 彩色先转灰度、输出 1 通道；method 1 输出与输入同通道
 ///（彩色走 Lab 亮度通道，4 通道保留 alpha 不参与增强）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~1 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Enhance(const Image2DAlg_Image* in, int method,
                                          double clip_limit, int tile_size,
                                          Image2DAlg_Image* out);
@@ -547,6 +597,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_Enhance(const Image2DAlg_Image* in, int method,
 /// [in]  max_area      面积过滤上限（<= 0 表示不设上限）
 /// [out] out_blobs     malloc 数组（调用方用 Image2DAlg_FreeBlobs 释放）
 /// [out] out_count     数量；无结果时 *out_blobs = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 connectivity 非 4/8 或通道数非 1/3/4；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Blob* blobs = NULL;  int nb = 0;
+///   int rc = Image2DAlg_ConnectedComponents(&bin, 8, 20, 0, &blobs, &nb);
+///   if (rc == 0) {
+///       for (int i = 0; i < nb; ++i) {
+///           // blobs[i].area 面积；blobs[i].cx/cy 质心；left/top/width/height 包围盒
+///       }
+///   }
+///   Image2DAlg_FreeBlobs(blobs);   // NULL 安全；无检出时 blobs 仍为 NULL、nb 为 0
 typedef struct Image2DAlg_Blob {
     int label;                       // 连通域编号（1 起，与标记图对应）
     int area;                        // 像素面积
@@ -606,6 +667,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_ConnectedComponents(const Image2DAlg_Image* in,
 /// 质心均已加 ROI 原点，调用方无需二次换算）。
 /// [in]  roi_x/y/w/h  目标区域；w 或 h <= 0 表示全图（等价 ConnectedComponents）；
 ///                    ROI 与图像无交集 → -3
+/// [in]  connectivity/min_area/max_area  同 ConnectedComponents
+/// [out] out_blobs     malloc 数组（调用方用 Image2DAlg_FreeBlobs 释放）
+/// [out] out_count     数量；无结果时 *out_blobs = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 connectivity 非 4/8、通道数非 1/3/4 或 ROI 与图像无交集；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Blob* blobs = NULL;  int nb = 0;
+///   int rc = Image2DAlg_ConnectedComponentsROI(&bin, 100, 80, 400, 300,
+///                                              8, 20, 0, &blobs, &nb);
+///   if (rc == 0) { /* 同 ConnectedComponents：blobs[0..nb) 为 ROI 内连通域 */ }
+///   Image2DAlg_FreeBlobs(blobs);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_ConnectedComponentsROI(const Image2DAlg_Image* in,
                                                         int roi_x, int roi_y,
                                                         int roi_w, int roi_h,
@@ -620,6 +692,16 @@ IMAGE2DALG_EXPORT int Image2DAlg_ConnectedComponentsROI(const Image2DAlg_Image* 
 /// [in]  min_area      面积过滤（轮廓面积 < min_area 的跳过）
 /// [out] out_contours  malloc 数组（用 Image2DAlg_FreeContours 释放）
 /// [out] out_count     数量；无结果时 *out_contours = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_ContourInfo* ct = NULL;  int nct = 0;
+///   int rc = Image2DAlg_AnalyzeContours(&bin, 1, 10, &ct, &nct);
+///   if (rc == 0) {
+///       for (int i = 0; i < nct; ++i) {
+///           // ct[i].area / perimeter / circularity；center_x/cy；min_rect_* 旋转矩形
+///       }
+///   }
+///   Image2DAlg_FreeContours(ct);   // NULL 安全；无轮廓时 ct 仍为 NULL、nct 为 0
 typedef struct Image2DAlg_ContourInfo {
     double area;                     // 轮廓面积（像素²；顶点在像素中心，10x10 方块约 81）
     double perimeter;                // 周长（闭合 arcLength）
@@ -679,6 +761,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_AnalyzeContours(const Image2DAlg_Image* in,
 /// 轮廓测量（ROI 版）：仅在 ROI 内提取轮廓，结果坐标（包围盒/质心/最小外接矩形/
 /// 最小外接圆）平移回全图坐标系。
 /// [in]  roi_x/y/w/h  同 ConnectedComponentsROI（w 或 h <= 0 = 全图；无交集 → -3）
+/// [in]  external_only/min_area  同 AnalyzeContours
+/// [out] out_contours  malloc 数组（调用方用 Image2DAlg_FreeContours 释放）
+/// [out] out_count     数量；无结果时 *out_contours = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4 或 ROI 与图像无交集；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_ContourInfo* ct = NULL;  int nct = 0;
+///   int rc = Image2DAlg_AnalyzeContoursROI(&bin, 100, 80, 400, 300,
+///                                          1, 10, &ct, &nct);
+///   if (rc == 0) { /* 同 AnalyzeContours：ct[0..nct) 为 ROI 内轮廓量测 */ }
+///   Image2DAlg_FreeContours(ct);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_AnalyzeContoursROI(const Image2DAlg_Image* in,
                                                     int roi_x, int roi_y,
                                                     int roi_w, int roi_h,
@@ -717,7 +810,24 @@ IMAGE2DALG_EXPORT int Image2DAlg_AnalyzeContoursROI(const Image2DAlg_Image* in,
 ///                     轮廓取 out_points（offsets 无哨兵项，勿读 offsets[轮廓数]）
 /// [out] out_contours  轮廓条数
 /// 点序与 cv::findContours 一致（CHAIN_APPROX_SIMPLE 压缩拐点）；
-/// 无结果时各出参置 NULL/0、返回 0。释放用 Image2DAlg_FreeContourPoints。
+/// 无结果时各出参置 NULL/0、返回 0。
+/// 释放：两个数组必须成对交给 Image2DAlg_FreeContourPoints(*out_xy, *out_offsets)
+///       ——它内部对两个指针各 free 一次（free(NULL) 是空操作，无结果时的 NULL
+///       数组也可直接传）；释放后调用方自行把两个变量置 NULL（本函数不回写）。
+/// 调用链示例：
+///   float* xy = NULL;  int npts = 0;
+///   int*   off = NULL; int ncont = 0;
+///   int rc = Image2DAlg_ContourPoints(bin, 1, 10, &xy, &npts, &off, &ncont);
+///   if (rc == 0) {
+///       for (int k = 0; k < ncont; ++k) {
+///           int beg = off[k];
+///           int end = (k + 1 < ncont) ? off[k + 1] : npts;   // offsets 无哨兵项
+///           // 第 k 条轮廓点 = (xy[2*i], xy[2*i+1])，i ∈ [beg, end)
+///       }
+///   }
+///   Image2DAlg_FreeContourPoints(xy, off);   // 两个指针一次交出
+/// 返回：0 成功（含无结果）；-1 空指针/空图；-3 通道数非 1/3/4；
+///       -4 内存不足；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_ContourPoints(const Image2DAlg_Image* in,
                                                int external_only, int min_area,
                                                float** out_xy, int* out_points,
@@ -732,6 +842,13 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeContourPoints(float* xy, int* offsets);
 /// [out] out_score    得分：SQDIFF 系越小越好（0=完全一致），其余越大越好（1=归一化满值）
 /// [out] out_x/out_y  最佳匹配的模板左上角（图像坐标系）
 /// 无独立节点，语义由 alg.image2d.match_template_subpix 节点覆盖（其为严格超集）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、通道数非 1/3/4；
+///       -99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0;  int mx = 0, my = 0;
+///   int rc = Image2DAlg_MatchTemplate(&img, &tpl, 3, &score, &mx, &my);
+///   if (rc == 0) { /* 命中左上角 (mx,my)，得分 score（语义随 method） */ }
+///   // 三个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplate(const Image2DAlg_Image* image,
                                                const Image2DAlg_Image* templ, int method,
                                                double* out_score, int* out_x, int* out_y);
@@ -740,11 +857,21 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplate(const Image2DAlg_Image* image,
 /// 取跨尺度最佳的位置 / 得分 / 尺度。
 /// [in]  scale_lo/hi/step  尺度范围与步进（step <= 0、scale_lo <= 0 或 lo > hi → -3；
 ///                         遍历次数 = (hi-lo)/step + 1，注意范围别开太大）
+/// [out] out_score/out_x/out_y  最佳位置的得分与模板左上角（图像坐标系）
 /// [out] out_scale         最佳尺度（实际使用的缩放系数）
 /// 某尺度下模板缩放后越出图像则跳过该尺度；所有尺度均越界 → -3。
 /// 结果坐标在图像坐标系（模板按该尺度缩放后贴上的左上角）。
 /// 无独立节点，语义由 alg.image2d.match_template_ex 节点覆盖（angle_lo=angle_hi
 /// 退化为纯尺度搜索，结果等价）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、scale_step <= 0、
+///       scale_lo <= 0、scale_lo > scale_hi、通道数非 1/3/4，或所有尺度下模板都放不进图像；
+///       -99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0, scale = 0;  int mx = 0, my = 0;
+///   int rc = Image2DAlg_MatchTemplateMulti(&img, &tpl, 3, 0.8, 1.2, 0.1,
+///                                          &score, &mx, &my, &scale);
+///   if (rc == 0) { /* 命中左上角 (mx,my)、命中尺度 scale、得分 score */ }
+///   // 四个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateMulti(const Image2DAlg_Image* image,
                                                     const Image2DAlg_Image* templ, int method,
                                                     double scale_lo, double scale_hi,
@@ -752,7 +879,7 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateMulti(const Image2DAlg_Image* imag
                                                     double* out_score, int* out_x, int* out_y,
                                                     double* out_scale);
 
-// ---------------- 模板匹配增强（封装 ShapelyAlg::ImageProcessor 20 节） ----------------
+// ---------------- 模板匹配增强（封装 ImageProcessor（Shapely2DCore）20 节） ----------------
 
 // @comui-node-begin
 // {
@@ -778,6 +905,15 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateMulti(const Image2DAlg_Image* imag
 /// [in]  method  仅 0（TM_SQDIFF）/ 3（TM_CCORR_NORMED）支持掩膜（OpenCV 4.4
 ///               限制），其他 method → -3
 /// 输出语义同 MatchTemplate（左上角坐标；SQDIFF 越小越好）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 非 0/3、mask 通道非 1、两图通道不一致、
+///       模板与 mask 尺寸不等、模板大于图像、通道数非 1/3/4，或匹配结果为空；
+///       -99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0;  int mx = 0, my = 0;
+///   int rc = Image2DAlg_MatchTemplateMasked(&img, &tpl, &mask, 3,
+///                                           &score, &mx, &my);
+///   if (rc == 0) { /* 仅掩膜非 0 区域参与评分；命中左上角 (mx,my) */ }
+///   // 三个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateMasked(const Image2DAlg_Image* image,
                                                      const Image2DAlg_Image* templ,
                                                      const Image2DAlg_Image* mask, int method,
@@ -791,6 +927,14 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateMasked(const Image2DAlg_Image* ima
 /// 两图通道必须一致。代价：每角度一次全图匹配，大图建议先粗搜。
 /// 无独立节点，语义由 alg.image2d.match_template_ex 节点覆盖（scale_lo=scale_hi
 /// 退化；Ex 输出模板中心坐标语义相同）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、angle_step <= 0、
+///       angle_end < angle_start，或通道数非 1/3/4；-99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0, cx = 0, cy = 0, angle = 0;
+///   int rc = Image2DAlg_MatchTemplateRotated(&img, &tpl, -10.0, 10.0, 1.0, 3,
+///                                            &score, &cx, &cy, &angle);
+///   if (rc == 0) { /* 命中模板中心 (cx,cy)、命中角度 angle（度）、得分 score */ }
+///   // 四个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateRotated(const Image2DAlg_Image* image,
                                                       const Image2DAlg_Image* templ,
                                                       double angle_start, double angle_end,
@@ -802,8 +946,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateRotated(const Image2DAlg_Image* im
 /// [in]  score_threshold  SQDIFF 系 = "得分 <= 阈值"命中，其余 = "得分 >= 阈值"
 /// [in]  max_matches      最多输出数（>= 1，否则 -3）
 /// [in]  nms_radius       非极大值抑制半径（像素，>= 0）
-/// [out] out_matches      malloc 数组（用 FreeMatches 释放）；loc = 模板左上角
+/// [out] out_matches      malloc 数组（用 Image2DAlg_FreeMatches 释放）；loc = 模板左上角
 /// [out] out_count        数量；无命中时 *out_matches = NULL、*out_count = 0、返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、模板大于图像、
+///       max_matches < 1 或 nms_radius < 0；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Match* ms = NULL;  int nm = 0;
+///   int rc = Image2DAlg_FindAllMatches(&img, &tpl, 3, 0.8, 10, 5, &ms, &nm);
+///   if (rc == 0) {
+///       for (int i = 0; i < nm; ++i) { /* ms[i].x/y 左上角，ms[i].score 得分 */ }
+///   }
+///   Image2DAlg_FreeMatches(ms);   // NULL 安全；无命中时 ms 仍为 NULL、nm 为 0
 typedef struct Image2DAlg_Match {
     double x, y;      // 模板左上角（图像坐标系）
     double score;     // 得分（语义随 method）
@@ -842,8 +995,20 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeMatches(Image2DAlg_Match* matches);
 /// 模板匹配（ROI 版）：仅在 ROI 内匹配，命中左上角平移回全图坐标系。
 /// [in]  roi_x/y/w/h  同 ConnectedComponentsROI（w/h <= 0 = 全图；无交集 → -3）；
 ///                    模板大于 ROI → -3
+/// [out] out_score    最佳匹配得分（语义随 method，同 MatchTemplate；标量出参）
+/// [out] out_x/out_y  命中左上角坐标（已平移回全图坐标系；标量出参）
 /// 无独立节点，语义由 alg.image2d.find_matches_roi 节点覆盖（max_matches=1 即
 /// 单目标 ROI 匹配）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、通道数非 1/3/4、
+///       ROI 与图像无交集或模板大于 ROI；-99 OpenCV 异常。
+/// 内存：三个标量出参由调用方提供，本函数不 malloc。失败状态：-1/-3 时不写入
+///       （保持调用方原值），调用方须以返回码为准、勿读旧值当结果。
+/// 调用链示例：
+///   double score = 0;  int mx = 0, my = 0;
+///   int rc = Image2DAlg_MatchTemplateROI(&img, 100, 80, 400, 300, &tpl, 3,
+///                                        &score, &mx, &my);
+///   if (rc == 0) { /* (mx,my) 已平移回全图坐标系 */ }
+///   // 三个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateROI(const Image2DAlg_Image* image,
                                                   int roi_x, int roi_y, int roi_w, int roi_h,
                                                   const Image2DAlg_Image* templ, int method,
@@ -876,6 +1041,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateROI(const Image2DAlg_Image* image,
 
 /// 多目标模板匹配（ROI 版）：仅在 ROI 内匹配，命中左上角平移回全图坐标系，
 /// NMS 在 ROI 内进行。模板大于 ROI → -3。
+/// [in]  method/score_threshold/max_matches/nms_radius  同 FindAllMatches
+/// [out] out_matches   malloc 数组（调用方用 Image2DAlg_FreeMatches 释放）；loc = 模板左上角
+/// [out] out_count     数量；无命中时 *out_matches = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、max_matches < 1、
+///       nms_radius < 0、ROI 与图像无交集或模板大于 ROI；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Match* ms = NULL;  int nm = 0;
+///   int rc = Image2DAlg_FindAllMatchesROI(&img, 100, 80, 400, 300, &tpl, 3,
+///                                         0.8, 10, 5, &ms, &nm);
+///   if (rc == 0) { /* 同 FindAllMatches，坐标已平移回全图坐标系 */ }
+///   Image2DAlg_FreeMatches(ms);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_FindAllMatchesROI(const Image2DAlg_Image* image,
                                                    int roi_x, int roi_y, int roi_w, int roi_h,
                                                    const Image2DAlg_Image* templ, int method,
@@ -910,9 +1086,21 @@ IMAGE2DALG_EXPORT int Image2DAlg_FindAllMatchesROI(const Image2DAlg_Image* image
 /// 多尺度 × 多角度组合模板匹配（Mark 点缩放+旋转对位）：
 /// 在 [scale_lo,scale_hi] 步进 scale_slot 的每个尺度上做旋转搜索
 ///（[angle_lo,angle_hi] 步进 angle_step），取跨尺度全局最优。
+/// [out] out_score      最佳得分
 /// [out] out_cx/out_cy  模板**中心**落点（亚像素）；[out] out_scale/out_angle
+/// [out] out_scale / out_angle  命中尺度与角度（度，逆时针）
 /// 参数校验同 MatchTemplateMulti / MatchTemplateRotated；某尺度下模板越界跳过。
 /// 代价 = 尺度数 × 角度数 次全图匹配——先粗后精属调用方优化。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、scale_step/angle_step <= 0、
+///       scale_lo <= 0、scale_lo > scale_hi、angle_hi < angle_lo、通道数非 1/3/4，
+///       或所有尺度下模板都放不进图像；-99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0, cx = 0, cy = 0, scale = 0, angle = 0;
+///   int rc = Image2DAlg_MatchTemplateEx(&img, &tpl, 3, 0.8, 1.2, 0.1,
+///                                       -10.0, 10.0, 1.0,
+///                                       &score, &cx, &cy, &scale, &angle);
+///   if (rc == 0) { /* 命中模板中心 (cx,cy)、尺度 scale、角度 angle */ }
+///   // 五个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateEx(const Image2DAlg_Image* image,
                                                  const Image2DAlg_Image* templ, int method,
                                                  double scale_lo, double scale_hi,
@@ -957,6 +1145,16 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateEx(const Image2DAlg_Image* image,
 /// 注意：粗搜在低分辨率进行——弱纹理/低对比模板在粗层判别力不足，定位精度低于 Ex 接口（先用 Ex 验证再切本接口）；
 ///       SQDIFF 系得分跨层不可比，建议归一化类 method（CCORR/CCOEFF_NORMED）。
 /// 耗时 ≈ 顶层全范围搜索 + 每层 9 次精化匹配——层数 2~3 时典型提速 4~10 倍。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、scale_step/angle_step <= 0、
+///       scale_lo <= 0、scale_lo > scale_hi、angle_hi < angle_lo、levels < 1、通道数非 1/3/4，
+///       或所有尺度下模板都放不进图像；-99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0, cx = 0, cy = 0, scale = 0, angle = 0;
+///   int rc = Image2DAlg_MatchTemplatePyramid(&img, &tpl, 3, 0.8, 1.2, 0.1,
+///                                            -10.0, 10.0, 1.0, 4,
+///                                            &score, &cx, &cy, &scale, &angle);
+///   if (rc == 0) { /* levels 层金字塔逐层细化后的中心/尺度/角度 */ }
+///   // 五个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplatePyramid(const Image2DAlg_Image* image,
                                                       const Image2DAlg_Image* templ, int method,
                                                       double scale_lo, double scale_hi,
@@ -988,6 +1186,13 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplatePyramid(const Image2DAlg_Image* im
 /// 亚像素模板匹配：整像素峰 + 三分点抛物线插值（±0.5 像素修正）。
 /// [out] out_x/out_y  亚像素左上角坐标；[out] out_score 插值后得分
 /// 其余语义同 MatchTemplate（封装 ImageProcessor::findBestMatchSubPix）。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、模板大于图像、
+///       通道数非 1/3/4；-99 OpenCV 异常。输出均为标量出参，不 malloc。
+/// 调用链示例：
+///   double score = 0;  double px = 0, py = 0;
+///   int rc = Image2DAlg_MatchTemplateSubPix(&img, &tpl, 3, &score, &px, &py);
+///   if (rc == 0) { /* 亚像素命中左上角 (px,py)，精度 ±0.5 像素 */ }
+///   // 三个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateSubPix(const Image2DAlg_Image* image,
                                                      const Image2DAlg_Image* templ, int method,
                                                      double* out_score, double* out_x,
@@ -1000,10 +1205,24 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchTemplateSubPix(const Image2DAlg_Image* ima
 /// [in]  max_matches      最多输出数（>= 1，否则 -3）
 /// [in]  nms_radius       全局 NMS 半径（像素，>= 0；以模板中心为准）
 /// [in]  scale_lo/hi/step、angle_lo/hi/step  校验同 MatchTemplateEx
-/// [out] out_matches      malloc 数组（用 FreeMatchesEx 释放）；cx/cy = 模板
+/// [out] out_matches      malloc 数组（用 Image2DAlg_FreeMatchesEx 释放）；cx/cy = 模板
 ///                        **中心**落点（整数精度，亚像素精化接 MatchTemplateSubPix）
 /// [out] out_count        数量；无命中时 *out_matches = NULL、*out_count = 0、返回 0
 /// 代价 = 尺度数 × 角度数 次全图匹配 + 每次多目标提取——范围勿开过大。
+/// 返回：0 成功；-1 空指针/空图；-3 method 不在 0~5、通道不一致、max_matches < 1、
+///       nms_radius < 0、scale_lo/hi/step 或 angle_lo/hi/step 取值非法；-4 内存不足；
+///       -99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_MatchEx* ms = NULL;  int nm = 0;
+///   int rc = Image2DAlg_FindAllMatchesEx(&img, &tpl, 3, 0.8, 10, 5,
+///                                        0.8, 1.2, 0.1, -10.0, 10.0, 1.0,
+///                                        &ms, &nm);
+///   if (rc == 0) {
+///       for (int i = 0; i < nm; ++i) {
+///           // ms[i].cx/cy 为模板中心；scale/angle 为命中尺度与角度
+///       }
+///   }
+///   Image2DAlg_FreeMatchesEx(ms);   // NULL 安全；无命中时 ms 仍为 NULL
 typedef struct Image2DAlg_MatchEx {
     double cx, cy;    // 模板中心落点（图像坐标系，整数精度）
     double score;     // 得分（语义随 method）
@@ -1079,6 +1298,8 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeMatchesEx(Image2DAlg_MatchEx* matches);
 /// [in]  s_lo/hi    饱和度范围 [0,255]
 /// [in]  v_lo/hi    明度范围 [0,255]
 /// 输入须为彩色（3/4 通道，灰度图 → -3）；4 通道先去 alpha。
+/// 返回：0 成功；-1 空指针/空图；-3 输入为灰度（1 通道无 HSV 语义）或通道数非法
+///       （2 通道等）；-4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_HSVThreshold(const Image2DAlg_Image* in,
                                               double h_lo, double h_hi,
                                               double s_lo, double s_hi,
@@ -1110,6 +1331,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_HSVThreshold(const Image2DAlg_Image* in,
 /// HSV 色彩阈值分割（wrap 版）：h_lo > h_hi 时自动按环绕区间处理
 ///（即 [h_lo,180] ∪ [0,h_hi]，专治红色跨 0；h_lo <= h_hi 时与 HSVThreshold 等价）。
 /// s/v 区间语义不变。其余同 HSVThreshold。
+/// 返回：0 成功；-1 空指针/空图；-3 输入为灰度（1 通道无 HSV 语义）或通道数非法
+///       （2 通道等）；-4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_HSVThresholdWrap(const Image2DAlg_Image* in,
                                                   double h_lo, double h_hi,
                                                   double s_lo, double s_hi,
@@ -1134,6 +1357,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_HSVThresholdWrap(const Image2DAlg_Image* in,
 
 /// 批板差分：两图逐像素差的绝对值（AOI 检出核心手段，差值图再阈值即缺陷区）。
 /// [in]  in1/in2  尺寸与通道必须一致（否则 -3）
+/// 返回：0 成功；-1 空指针/空图；-3 两图尺寸或类型（深度/通道数）不一致，或通道数
+///       非 1/3/4；-4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_AbsDiff(const Image2DAlg_Image* in1,
                                          const Image2DAlg_Image* in2,
                                          Image2DAlg_Image* out);
@@ -1146,6 +1371,9 @@ IMAGE2DALG_EXPORT int Image2DAlg_AbsDiff(const Image2DAlg_Image* in1,
 /// 退化输入口径：无解或 r² <= 0（完全重合等）→ -3；点近共线时有解但半径无几何约束，
 /// 输出大半径圆且不返回错误，调用方应结合 rms 判断质量；
 /// 典型合格拟合 rms 与输入噪声同量级。
+/// 返回：0 成功；-1 xy 或 out 为 NULL；-3 count < 3 或退化（无解 / r² <= 0，完全重合等）；
+///       -99 OpenCV 异常。out 四个字段（cx/cy/r/rms）成功时写满，不 malloc、无需 Free*；
+///       失败时 out 不被写，保持调用方初值。
 typedef struct Image2DAlg_CircleFit {
     double cx, cy;    // 圆心（像素）
     double r;         // 半径（像素）
@@ -1190,6 +1418,9 @@ typedef struct Image2DAlg_LineFit {
 // }
 // @comui-node-end
 
+/// 返回：0 成功；-1 xy 或 out 为 NULL；-3 count < 2（含 count 为负）；
+///       -99 OpenCV 异常。out 的五个字段由本函数**写满**（不 malloc，无需 Free*）；
+///       -1/-3/-99 时 out **不被写**，保持调用方初值。
 IMAGE2DALG_EXPORT int Image2DAlg_FitLine(const float* xy, int count,
                                          Image2DAlg_LineFit* out);
 
@@ -1211,7 +1442,15 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitLine(const float* xy, int count,
 // @comui-node-end
 
 /// 圆拟合（高精度版）：Kåsa 初值 + Gauss-Newton 几何精化（比 FitCircle 的
-/// 纯代数解残差更小）。退化（共线/点数 < 3）→ -3。
+/// 纯代数解残差更小）。
+/// [in]  xy    点列，xy[2i]/xy[2i+1] = 第 i 点 (x, y)（像素坐标）
+/// [in]  count 点数（须 >= 3）
+/// [out] out   由本函数**写满**四个字段：cx/cy = 圆心（像素）、r = 半径、
+///             rms = 点到圆周垂直距离的 RMS（几何残差，非代数拟合残差）。
+///             **不 malloc**，无需 Free*；-1/-3/-99 失败时 out **不被写**，
+///             保持调用方初值，不得据此使用。
+/// 返回：0 成功；-1 xy 或 out 为 NULL；-3 count < 3 或退化（点共线/近共线，拟合不可解）；
+///       -99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_FitCircleEx(const float* xy, int count,
                                              Image2DAlg_CircleFit* out);
 
@@ -1238,10 +1477,20 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitCircleEx(const float* xy, int count,
 /// [in]  threshold    内点判定：点到圆周距离 <= threshold（像素；<= 0 → -3）
 /// [in]  max_iters    RANSAC 迭代上限（< 1 按 1000）
 /// [in]  seed         随机种子（固定可复现）
-/// [out] out_inliers 内点索引数组（malloc，用 FreeInliers 释放；可为 NULL 不接收）
+/// [out] out         圆参数（cx/cy/r/rms，单位像素）；调用方栈上结构体，本函数不 malloc
+/// [out] out_inliers 内点索引数组（malloc，用 Image2DAlg_FreeInliers 释放；可为 NULL 不接收）
 ///       （out_inlier_count 必填，NULL → -1）
 /// 返回：0 成功；-1 空指针；-3 count < 3 / threshold <= 0 / 无有效圆（内点 < 3）；
 ///       -4 内存不足；-99 OpenCV 异常。
+/// 失败状态：-1/-3 时 out 与 *out_inliers / *out_inlier_count 均不被写；
+///       -4（仅内点数组 malloc 失败）时 out 的圆参数已写入（数值有效），但
+///       *out_inliers 为 NULL、*out_inlier_count 为 0——整体按失败处理。
+/// 调用链示例：
+///   Image2DAlg_CircleFit fit = {0};  int* inl = NULL;  int ninl = 0;
+///   int rc = Image2DAlg_FitCircleRobust(xy, npts, 2.0, 200, 1234u,
+///                                       &fit, &inl, &ninl);
+///   if (rc == 0) { /* fit.cx/cy/r/rms；inl[0..ninl) 为内点索引 */ }
+///   Image2DAlg_FreeInliers(inl);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_FitCircleRobust(const float* xy, int count, double threshold,
                                                  int max_iters, unsigned int seed,
                                                  Image2DAlg_CircleFit* out,
@@ -1253,7 +1502,8 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeInliers(int* inliers);
 
 /// 椭圆拟合（cv::fitEllipse 代数拟合）。
 /// [in]  count >= 5（否则 -3）
-/// [out] out   中心 / 全轴长（非半轴）/ 旋转角（OpenCV RotatedRect 约定）
+/// [out] out   中心 / 全轴长（非半轴）/ 旋转角（OpenCV RotatedRect 约定）；
+///             调用方栈上结构体，本函数不 malloc（本算子无配套 Free*）
 typedef struct Image2DAlg_EllipseFit {
     double cx, cy;        // 中心（像素）
     double width, height; // 长短轴全长（像素）
@@ -1263,9 +1513,10 @@ typedef struct Image2DAlg_EllipseFit {
 /* 椭圆拟合：cv::fitEllipse 输出中心、轴长与角度。
  * [in]  xy    点集，float[count*2]，x/y 交错，单位像素
  * [in]  count 点数，>= 5；xy 坐标先取整后拟合
- * [out] out   椭圆参数（中心 cx/cy、轴长 width/height、角度 angle）
+ * [out] out   椭圆参数（中心 cx/cy、轴长 width/height、角度 angle），单位像素
+ *              （angle 为度）；调用方栈上结构体，本函数不 malloc。
  * 返回：0 成功；-1 xy 或 out 为 NULL；-3 count < 5 或拟合结果轴长 <= 0；
- *       -99 OpenCV 异常。 */
+ *       -99 OpenCV 异常。失败时 out 字段不被写（保持调用方原值）。 */
 IMAGE2DALG_EXPORT int Image2DAlg_FitEllipse(const float* xy, int count,
                                              Image2DAlg_EllipseFit* out);
 
@@ -1295,8 +1546,14 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitEllipse(const float* xy, int count,
 /// [in]  min/max_area  面积过滤（像素²，同 ConnectedComponents）
 /// [in]  min_axis/max_axis  全轴长过滤（像素；对 width/height 的较大者判定；
 ///                         max_axis <= 0 表示不设上限）
-/// [out] out_ellipses  malloc 数组（用 FreeEllipses 释放）
+/// [out] out_ellipses  malloc 数组（用 Image2DAlg_FreeEllipses 释放）
 /// [out] out_count     数量；无结果时 *out_ellipses = NULL、*out_count = 0、返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_EllipseFit* el = NULL;  int nel = 0;
+///   int rc = Image2DAlg_FitEllipsesFromBinary(&bin, 20, 0, 5.0, 0.0, &el, &nel);
+///   if (rc == 0) { /* el[i].cx/cy 中心，width/height 长短轴全长，angle 旋转角 */ }
+///   Image2DAlg_FreeEllipses(el);   // NULL 安全；无结果时 el 仍为 NULL
 IMAGE2DALG_EXPORT int Image2DAlg_FitEllipsesFromBinary(const Image2DAlg_Image* in,
                                                        int min_area, int max_area,
                                                        double min_axis, double max_axis,
@@ -1347,12 +1604,14 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitPoly(const float* xy, int count, int degree,
 /// 概率霍夫直线检测（线段端点输出）。
 /// [in]  in               二值/边缘图（先 Canny）
 /// [in]  rho              距离分辨率（像素，典型 1；rho <= 0 或 theta_deg <= 0 → -3）
-/// [in]  theta            角度分辨率（度，典型 1 → 内部转弧度）
+/// [in]  theta_deg        角度分辨率（度，典型 1 → 内部转弧度）
 /// [in]  threshold        投票阈值（越大越严）
 /// [in]  min_line_length  最短线长（<= 0 不限）
 /// [in]  max_line_gap     线最大断距（<= 0 不限）
-/// [out] out_lines        malloc 数组（用 FreeLines 释放）
+/// [out] out_lines        malloc 数组（用 Image2DAlg_FreeLines 释放）
 /// [out] out_count        数量；无检出时 *out_lines = NULL、*out_count = 0、返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 rho <= 0、theta_deg <= 0 或通道数非 1/3/4；
+///       -4 内存不足；-99 OpenCV 异常。
 typedef struct Image2DAlg_Line4 {
     int x1, y1, x2, y2;   // 线段端点
 } Image2DAlg_Line4;
@@ -1378,6 +1637,15 @@ typedef struct Image2DAlg_Line4 {
 // }
 // @comui-node-end
 
+/// 概率霍夫直线检测（完整注释见上方 Image2DAlg_Line4 定义段：out_lines 用
+/// Image2DAlg_FreeLines 释放，无检出时 *out_lines = NULL / *out_count = 0 / 返回 0）。
+/// 调用链示例：
+///   Image2DAlg_Line4* ls = NULL;  int nl = 0;
+///   int rc = Image2DAlg_HoughLinesP(&edges, 1.0, 1.0, 50, 20, 5, &ls, &nl);
+///   if (rc == 0) {
+///       for (int i = 0; i < nl; ++i) { /* 线段 (ls[i].x1,y1)-(ls[i].x2,y2) */ }
+///   }
+///   Image2DAlg_FreeLines(ls);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_HoughLinesP(const Image2DAlg_Image* in,
                                              double rho, double theta_deg, int threshold,
                                              int min_line_length, int max_line_gap,
@@ -1410,6 +1678,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_HoughLinesP(const Image2DAlg_Image* in,
 
 /// 概率霍夫直线（ROI 版）：仅在 ROI 内检测，线段端点平移回全图坐标系。
 /// [in]  roi_x/y/w/h  同 ConnectedComponentsROI（w/h <= 0 = 全图；无交集 → -3）
+/// [in]  rho/theta_deg/threshold/min_line_length/max_line_gap  同 HoughLinesP
+/// [out] out_lines     malloc 数组（调用方用 Image2DAlg_FreeLines 释放）
+/// [out] out_count     数量；无检出时 *out_lines = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 rho/theta_deg <= 0、通道数非 1/3/4 或 ROI 与图像无交集；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Line4* ls = NULL;  int nl = 0;
+///   int rc = Image2DAlg_HoughLinesPROI(&edges, 100, 80, 400, 300,
+///                                      1.0, 1.0, 50, 20, 5, &ls, &nl);
+///   if (rc == 0) { /* 端点已平移回全图坐标系 */ }
+///   Image2DAlg_FreeLines(ls);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_HoughLinesPROI(const Image2DAlg_Image* in,
                                                 int roi_x, int roi_y, int roi_w, int roi_h,
                                                 double rho, double theta_deg, int threshold,
@@ -1417,21 +1696,33 @@ IMAGE2DALG_EXPORT int Image2DAlg_HoughLinesPROI(const Image2DAlg_Image* in,
                                                 Image2DAlg_Line4** out_lines, int* out_count);
 
 /// 霍夫圆检测（HOUGH_GRADIENT）。
-/// [in]  in          灰度语义图（彩色先转灰度；检测前内部已建议先模糊——
-///                   本接口不做预模糊，锐利二值图无梯度过渡、检出圆数为 0，调用方先接 Blur 节点）
+/// [in]  in          灰度语义图（彩色先转灰度；本接口不做预模糊——
+///                   锐利二值图无梯度过渡、检出圆数为 0，调用方先接 Blur 节点）
 /// [in]  dp          分辨率倒数（1 = 与源图同分辨率；dp <= 0 或 min_dist <= 0 → -3）
 /// [in]  min_dist    圆心最小间距（防重复检出）
 /// [in]  param1      内部 Canny 高阈值
 /// [in]  param2      圆心投票阈值（越小圆越多）
 /// [in]  min_r/max_r 半径范围（max_r <= 0 = 不限）
-/// [out] out_circles malloc 数组（用 FreeCirclesHough 释放）
+/// [out] out_circles malloc 数组（用 Image2DAlg_FreeCirclesHough 释放；元素为
+///                   POD，无内层指针，只需释放数组本身）
+/// [out] out_count   数量；无检出时 *out_circles = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 dp <= 0、min_dist <= 0 或通道数非 1/3/4；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_HoughCircle* cs = NULL;  int ncs = 0;
+///   int rc = Image2DAlg_HoughCircles(&gray, 1.0, 10.0, 50.0, 20.0, 5.0, 0.0,
+///                                    &cs, &ncs);
+///   if (rc == 0) {
+///       for (int i = 0; i < ncs; ++i) { /* 圆心 (cs[i].cx,cs[i].cy)，半径 cs[i].r */ }
+///   }
+///   Image2DAlg_FreeCirclesHough(cs);   // NULL 安全；POD 数组，无内层指针
 typedef struct Image2DAlg_HoughCircle {
     double cx, cy, r;
 } Image2DAlg_HoughCircle;
 
 // @comui-node-begin
 // {
-//   "node": {"id":"alg.image2d.hough_circles","name":"霍夫圆","group":"2D 图像","category":"处理","description":"霍夫圆检测（内部自动 3x3 预平滑）：输出检出圆标注，圆心/半径并入节点消息"},
+//   "node": {"id":"alg.image2d.hough_circles","name":"霍夫圆","group":"2D 图像","category":"处理","description":"霍夫圆检测（内部不做预模糊，锐利二值图请先接 Blur 节点）：输出检出圆标注，圆心/半径并入节点消息"},
 //   "method": "Image2DAlg_HoughCircles",
 //   "inputs": [
 //     {"name":"输入","type":"image"}
@@ -1451,6 +1742,8 @@ typedef struct Image2DAlg_HoughCircle {
 // }
 // @comui-node-end
 
+/// 霍夫圆检测（完整注释见上方 Image2DAlg_HoughCircle 定义段：out_circles 用
+/// Image2DAlg_FreeCirclesHough 释放，无检出时 *out_circles = NULL / *out_count = 0 / 返回 0）。
 IMAGE2DALG_EXPORT int Image2DAlg_HoughCircles(const Image2DAlg_Image* in,
                                               double dp, double min_dist,
                                               double param1, double param2,
@@ -1460,7 +1753,7 @@ IMAGE2DALG_EXPORT int Image2DAlg_HoughCircles(const Image2DAlg_Image* in,
 
 // @comui-node-begin
 // {
-//   "node": {"id":"alg.image2d.hough_circles_roi","name":"霍夫圆ROI","group":"2D 图像","category":"处理","description":"霍夫圆检测 ROI 版（内部自动 3x3 预平滑，同 hough_circles）：仅在 ROI 内检测（圆心平移回全图坐标系），roi_w/roi_h ≤0 = 全图；限区检测省时并屏蔽区外干扰；与 hough_circles（全图版）的分工：输入/参数语义相同，本节点多 roi_x/y/w/h 四个 ROI 参数"},
+//   "node": {"id":"alg.image2d.hough_circles_roi","name":"霍夫圆ROI","group":"2D 图像","category":"处理","description":"霍夫圆检测 ROI 版（内部不做预模糊，同 hough_circles）：仅在 ROI 内检测（圆心平移回全图坐标系），roi_w/roi_h ≤0 = 全图；限区检测省时并屏蔽区外干扰；与 hough_circles（全图版）的分工：输入/参数语义相同，本节点多 roi_x/y/w/h 四个 ROI 参数"},
 //   "method": "Image2DAlg_HoughCirclesROI",
 //   "inputs": [
 //     {"name":"输入","type":"image"}
@@ -1486,6 +1779,19 @@ IMAGE2DALG_EXPORT int Image2DAlg_HoughCircles(const Image2DAlg_Image* in,
 
 /// 霍夫圆（ROI 版）：仅在 ROI 内检测，圆心平移回全图坐标系。
 /// [in]  roi_x/y/w/h  同 ConnectedComponentsROI（w/h <= 0 = 全图；无交集 → -3）
+/// [in]  dp/min_dist/param1/param2/min_r/max_r  同 HoughCircles（本接口同样不做预模糊）
+/// [out] out_circles   malloc 数组（调用方用 Image2DAlg_FreeCirclesHough 释放；
+///                     元素为 POD，只需释放数组本身），圆心已加 ROI 原点
+/// [out] out_count     数量；无检出时 *out_circles = NULL、*out_count = 0、仍返回 0
+/// 返回：0 成功；-1 空指针/空图；-3 dp/min_dist <= 0、通道数非 1/3/4 或 ROI 与图像无交集；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_HoughCircle* cs = NULL;  int ncs = 0;
+///   int rc = Image2DAlg_HoughCirclesROI(&gray, 100, 80, 400, 300,
+///                                       1.0, 10.0, 50.0, 20.0, 5.0, 0.0,
+///                                       &cs, &ncs);
+///   if (rc == 0) { /* 圆心已平移回全图坐标系 */ }
+///   Image2DAlg_FreeCirclesHough(cs);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_HoughCirclesROI(const Image2DAlg_Image* in,
                                                  int roi_x, int roi_y, int roi_w, int roi_h,
                                                  double dp, double min_dist,
@@ -1531,6 +1837,10 @@ typedef struct Image2DAlg_GrayStats {
 // }
 // @comui-node-end
 
+/// 返回：0 成功；-1 空指针/空图（含 out 为 NULL）；-3 通道数非 1/3/4 或 ROI
+///       与图像无交集（钳制后为空）；-99 OpenCV 异常。
+///       out 的四个字段由本函数**写满**（不 malloc）；失败时 out **不被写**，
+///       保持调用方初值，不得据此使用。
 IMAGE2DALG_EXPORT int Image2DAlg_RegionStats(const Image2DAlg_Image* in,
                                              int roi_x, int roi_y, int roi_w, int roi_h,
                                              Image2DAlg_GrayStats* out);
@@ -1539,6 +1849,9 @@ IMAGE2DALG_EXPORT int Image2DAlg_RegionStats(const Image2DAlg_Image* in,
 /// [out] out_hist  调用方分配的 int[256]，各灰度级像素计数
 /// 彩色输入先转灰度。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 返回：0 成功；-1 空指针/空图（含 out_hist 为 NULL）；-3 通道数非 1/3/4；
+///       -99 OpenCV 异常。out_hist 是调用方预分配的 int[256]，成功时 256 项全部
+///       写满（不 malloc，无需 Free*）；失败时 **256 项均不被写**。
 IMAGE2DALG_EXPORT int Image2DAlg_Histogram(const Image2DAlg_Image* in, int out_hist[256]);
 
 /// 直方图相似度（cv::compareHist）。
@@ -1547,6 +1860,10 @@ IMAGE2DALG_EXPORT int Image2DAlg_Histogram(const Image2DAlg_Image* in, int out_h
 ///                    2 相交 INTERSECT（越大越像）/ 3 巴氏 BHATTACHARYYA（0=同）
 ///                    越界 → -3
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// [out] out_score  相似度标量；方向随 method 变——method 0（相关）/2（相交）越大越像，
+///                   method 1（卡方）/3（巴氏）越接近 0 越像
+/// 返回：0 成功；-1 空指针（hist1/hist2/out_score 任一为 NULL）；-3 method 不在 0~3；
+///       -99 OpenCV 异常。out_score 只在成功时写入（失败保持调用方初值）。
 IMAGE2DALG_EXPORT int Image2DAlg_CompareHist(const int* hist1, const int* hist2, int method,
                                              double* out_score);
 
@@ -1570,6 +1887,9 @@ IMAGE2DALG_EXPORT int Image2DAlg_CompareHist(const int* hist1, const int* hist2,
 /// [in]  xy1/count1, xy2/count2  两组轮廓点（各 >= 3，内部按像素取整）
 /// [in]  method   1/2/3 对应 cv::CONTOURS_MATCH_I1~I3（常用 1；越界 → -3）
 /// [out] out_score
+/// 返回：0 成功；-1 空指针（xy1/xy2/out_score 任一为 NULL）；-3 count1 或 count2 < 3、
+///       method 不在 1~3；-99 OpenCV 异常。out_score 只在成功时写入
+///       （Hu 距离，越小越相似，0 = 完全一致）。
 IMAGE2DALG_EXPORT int Image2DAlg_MatchShapes(const float* xy1, int count1,
                                              const float* xy2, int count2,
                                              int method, double* out_score);
@@ -1583,6 +1903,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchShapes(const float* xy1, int count1,
 /// 输入须为简单多边形遍历序（findContours 输出天然满足）；自交/乱序点集会触发
 /// OpenCV 断言、以 -99 返回（见错误码）。共线等退化输入（凸包 <3 点）按无凹陷
 /// 返回 0/NULL/0。整数轮廓上深度 <~0.5px 的微缺陷属取整噪声，可按 depth 过滤。
+/// 返回：0 成功（含无凹陷）；-1 空指针；-3 count < 3；-4 内存不足；
+///       -99 OpenCV 异常（自交/乱序点集的断言亦归一为 -99）。
+/// 调用链示例：
+///   // xy 须为单条轮廓的简单多边形遍历序（ContourPoints 的 off[k]..off[k+1] 段）
+///   Image2DAlg_Defect* df = NULL;  int ndf = 0;
+///   int rc = Image2DAlg_ConvexityDefects(xy + 2 * beg, cnt, &df, &ndf);
+///   if (rc == 0) {
+///       for (int i = 0; i < ndf; ++i) {
+///           // df[i].depth 凹陷深度；fx/fy 最深点；start/end/farthest_index 顶点索引
+///       }
+///   }
+///   Image2DAlg_FreeDefects(df);   // NULL 安全；无凹陷时 df 仍为 NULL、ndf 为 0
 typedef struct Image2DAlg_Defect {
     int start_index;       // 凹陷段起始顶点（输入点序）
     int end_index;         // 凹陷段结束顶点
@@ -1606,6 +1938,8 @@ typedef struct Image2DAlg_Defect {
 // }
 // @comui-node-end
 
+/// 凸性缺陷（完整注释见上方 Image2DAlg_Defect 定义段：out_defects 用
+/// Image2DAlg_FreeDefects 释放，无凹陷时 *out_defects = NULL / *out_count = 0 / 返回 0）。
 IMAGE2DALG_EXPORT int Image2DAlg_ConvexityDefects(const float* xy, int count,
                                                   Image2DAlg_Defect** out_defects,
                                                   int* out_count);
@@ -1641,6 +1975,12 @@ IMAGE2DALG_EXPORT int Image2DAlg_ConvexityDefects(const float* xy, int count,
 /// [out] out_circles  malloc 数组（用 Image2DAlg_FreeCircles 释放）
 /// [out] out_count    数量；无结果时 *out_circles = NULL、*out_count = 0、仍返回 0
 /// 退化轮廓（共线/重合、点数 < 3）静默跳过，不判错误。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_CircleFit* cs = NULL;  int ncs = 0;
+///   int rc = Image2DAlg_FitCirclesFromBinary(&bin, 20, 0, 5.0, 0.0, 1, &cs, &ncs);
+///   if (rc == 0) { /* cs[i].cx/cy/r 最小二乘圆，rms 为残差 RMS */ }
+///   Image2DAlg_FreeCircles(cs);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_FitCirclesFromBinary(const Image2DAlg_Image* in,
                                                       int min_area, int max_area,
                                                       double min_r, double max_r,
@@ -1654,7 +1994,8 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeCircles(Image2DAlg_CircleFit* circles);
 /// 释放测量结果数组（直接 free 指针本身；NULL 安全；调用方自行置空）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeBlobs(Image2DAlg_Blob* blobs);
 
-/// 释放轮廓信息数组（Image2DAlg_FindContours 等输出；free 指针本身；NULL 安全）。
+/// 释放轮廓信息数组（Image2DAlg_AnalyzeContours / AnalyzeContoursROI 输出；
+/// 直接 free 指针本身；NULL 安全；调用方自行置空）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeContours(Image2DAlg_ContourInfo* contours);
 
 /// 释放凸缺陷数组（Image2DAlg_ConvexityDefects 输出；free 指针本身；NULL 安全）。
@@ -1689,6 +2030,8 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeDefects(Image2DAlg_Defect* defects);
 /// [in]  out_w/out_h   输出画布尺寸（<= 0 → -3）
 /// [in]  interpolation  同 Resize
 /// 越出源图的部分填 0（黑）。输出通道与输入一致。
+/// 返回：0 成功；-1 空指针/空图；-3 out_w/out_h <= 0 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_WarpAffine(const Image2DAlg_Image* in,
                                             const double* m,   /* 6 元素 */
                                             int out_width, int out_height,
@@ -1722,6 +2065,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_WarpAffine(const Image2DAlg_Image* in,
 /// [in]  out_w/out_h   输出画布尺寸（<= 0 → -3）
 /// [in]  interpolation  同 Resize
 /// 越出源图的部分填 0（黑）。输出通道与输入一致。
+/// 返回：0 成功；-1 空指针/空图；-3 out_w/out_h <= 0 或通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_WarpPerspective(const Image2DAlg_Image* in,
                                                  const double* m,   /* 9 元素 */
                                                  int out_width, int out_height,
@@ -1766,9 +2111,18 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreePoint2f(Image2DAlg_Point2f* pts);
 /// [in]  thresh_ratio 响应阈值比例 [0,1]：仅保留响应 >= ratio*最大响应 的角点
 ///                    （0 = 保留全部局部极大值；典型 0.01~0.1）
 /// [in]  subpix       != 0 做角点亚像素细化（±0.5px，需图内有梯度结构）
-/// [out] out_points   malloc 数组（用 FreePoint2f 释放）；
+/// [out] out_points   malloc 数组（用 Image2DAlg_FreePoint2f 释放）；
 ///                    无检出时 *out_points = NULL、*out_count = 0、仍返回 0
 ///                    （纯平坦图无梯度结构无检出属正常）。彩色输入先转灰度。
+/// 返回：0 成功；-1 空指针/空图；-3 block_size/ksize < 3、thresh_ratio 不在 [0,1]
+///       或通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Point2f* pts = NULL;  int np = 0;
+///   int rc = Image2DAlg_HarrisCorners(&gray, 5, 3, 0.04, 0.05, 1, &pts, &np);
+///   if (rc == 0 && np > 0) {
+///       // 关键点可直接作 ComputeDescriptors 输入：pts/np 与 MatchFeatures 同口径
+///   }
+///   Image2DAlg_FreePoint2f(pts);   // NULL 安全；无检出时 pts 仍为 NULL
 IMAGE2DALG_EXPORT int Image2DAlg_HarrisCorners(const Image2DAlg_Image* in,
                                                int block_size, int ksize, double k,
                                                double thresh_ratio, int subpix,
@@ -1799,6 +2153,16 @@ IMAGE2DALG_EXPORT int Image2DAlg_HarrisCorners(const Image2DAlg_Image* in,
 /// [in]  quality_level  质量系数 (0,1]：相对最强角点响应的比例（典型 0.01~0.1）
 /// [in]  min_distance   角点最小间距（像素，>= 1）
 /// [in]  subpix         同 HarrisCorners
+/// [out] out_points     malloc 数组（用 Image2DAlg_FreePoint2f 释放）；
+///                      无检出时 *out_points = NULL、*out_count = 0、仍返回 0
+///                      （平坦图属正常）；*out_count 为本次检出点数
+/// 返回：0 成功；-1 空指针/空图；-3 max_corners < 1、quality_level 不在 (0,1]、
+///       min_distance < 1 或通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Point2f* pts = NULL;  int np = 0;
+///   int rc = Image2DAlg_GoodFeatures(&gray, 100, 0.01, 10.0, 1, &pts, &np);
+///   if (rc == 0 && np > 0) { /* pts[0..np) 按质量降序排列 */ }
+///   Image2DAlg_FreePoint2f(pts);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_GoodFeatures(const Image2DAlg_Image* in, int max_corners,
                                               double quality_level, double min_distance,
                                               int subpix,
@@ -1827,8 +2191,11 @@ IMAGE2DALG_EXPORT int Image2DAlg_GoodFeatures(const Image2DAlg_Image* in, int ma
 /// [in]  pts/count   初始角点（如 HarrisCorners/GoodFeatures 的输出）
 /// [in]  win_size    搜索窗口边长（仅校验 >= 3，否则 -3；当前实现固定 5x5
 ///                   求解窗——该参数暂不影响细化行为，调大不等于更稳）
-/// [out] out_points  malloc 数组（用 FreePoint2f 释放）；异常结果兜底为负坐标
-///                   钳 0（不保证逐点还原原值，调用方可按需校验输出）
+/// [out] out_points  malloc 数组（用 Image2DAlg_FreePoint2f 释放）；异常结果兜底为负坐标
+///                   钳 0（不保证逐点还原原值，调用方可按需校验输出）；
+///                   输出点数恒等于 count（结构同为通用约定）
+/// 返回：0 成功；-1 空指针/空图；-3 count < 1、win_size < 3 或通道数非 1/3/4；
+///       -4 内存不足；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_CornerSubPix(const Image2DAlg_Image* in,
                                               const Image2DAlg_Point2f* pts, int count,
                                               int win_size, Image2DAlg_Point2f** out_points);
@@ -1858,9 +2225,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_CornerSubPix(const Image2DAlg_Image* in,
 /// [in]  xy/count   轮廓点（count >= 3，否则 -3）
 /// [in]  epsilon    逼近容差（像素；0 = 仅去除共线冗余）
 /// [in]  closed     != 0 = 闭合轮廓（findContours 输出）
-/// [out] out_xy     malloc 扁平点集 [x0,y0,...]（用 FreeContourPoints 释放）
+/// [out] out_xy     malloc 扁平点集 [x0,y0,...]，单缓冲；用 free() 释放——不要
+///                  传 Image2DAlg_FreeContourPoints，后者要求 (xy, offsets) 两个
+///                  非空指针（本算子不产出 offsets）
 /// [out] out_count  逼近后顶点个数
 /// 逼近过度退化（epsilon 过大致结果 < 3 顶点）→ -3。
+/// 返回：0 成功；-1 空指针；-3 count < 3、epsilon < 0 或逼近后顶点 < 3；
+///       -4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   float* ap = NULL;  int nap = 0;
+///   int rc = Image2DAlg_ApproxPolyDP(xy, npts, 2.0, 1, &ap, &nap);
+///   if (rc == 0) { /* 顶点 (ap[2*i], ap[2*i+1])，i ∈ [0,nap) */ }
+///   free(ap);   // 单块缓冲，用 free 释放；切勿传给 Image2DAlg_FreeContourPoints
 IMAGE2DALG_EXPORT int Image2DAlg_ApproxPolyDP(const float* xy, int count, double epsilon,
                                               int closed, float** out_xy, int* out_count);
 
@@ -1885,7 +2261,15 @@ IMAGE2DALG_EXPORT int Image2DAlg_ApproxPolyDP(const float* xy, int count, double
 /// 多目标旋转矩形拟合（异形件 / 料口测量）：二值前景逐外轮廓 minAreaRect。
 /// [in]  in          二值语义：非零像素为前景
 /// [in]  min/max_area 面积过滤（同 ConnectedComponents）
-/// [out] out_rects   malloc 数组（用 FreeRectFits 释放）；无结果时 NULL/0/返回 0
+/// [out] out_rects   malloc 数组（用 Image2DAlg_FreeRectFits 释放）；无结果时 NULL/0/返回 0
+/// [out] out_count   元素个数。失败状态：两个出参在参数校验通过后先置 NULL/0 再检测，
+///                   故 0/-4 路径下 *out_rects 恒为 NULL、*out_count 恒为 0（-1/-3 不写）
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_RectFit* rs = NULL;  int nrs = 0;
+///   int rc = Image2DAlg_FitRectsFromBinary(&bin, 20, 0, &rs, &nrs);
+///   if (rc == 0) { /* rs[i].cx/cy 中心，width/height 边长，angle 旋转角 */ }
+///   Image2DAlg_FreeRectFits(rs);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_FitRectsFromBinary(const Image2DAlg_Image* in,
                                                     int min_area, int max_area,
                                                     Image2DAlg_RectFit** out_rects,
@@ -1918,15 +2302,24 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeRectFits(Image2DAlg_RectFit* rects);
 /// [in]  min/max_area 面积过滤（同 ConnectedComponents）
 /// [in]  min_length   直线覆盖跨度过滤（像素：轮廓点在方向上的投影跨度；
 ///                    <= 0 表示不设下限）
-/// [out] out_lines    malloc 数组（用 FreeLineFits 释放）；无结果时 NULL/0/返回 0
+/// [out] out_lines    malloc 数组（用 Image2DAlg_FreeLineFits 释放）；无结果时 NULL/0/返回 0
+/// [out] out_count    元素个数。失败状态：两个出参在参数校验通过后先置 NULL/0 再检测，
+///                    故 0/-4 路径下 *out_lines 恒为 NULL、*out_count 恒为 0（-1/-3 不写）
 /// [out] LineFit.rms  点到直线垂直距离的 RMS（直线度指标）
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_LineFit* ls = NULL;  int nls = 0;
+///   int rc = Image2DAlg_FitLinesFromBinary(&bin, 20, 0, 10.0, &ls, &nls);
+///   if (rc == 0) { /* ls[i].vx/vy 单位方向，x0/y0 线上一点，rms 直线度 */ }
+///   Image2DAlg_FreeLineFits(ls);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_FitLinesFromBinary(const Image2DAlg_Image* in,
                                                     int min_area, int max_area,
                                                     double min_length,
                                                     Image2DAlg_LineFit** out_lines,
                                                     int* out_count);
 
-/// 释放直线拟合结果数组（Image2DAlg_FitLines 等输出；free 指针本身；NULL 安全）。
+/// 释放直线拟合结果数组（Image2DAlg_FitLinesFromBinary 输出；直接 free 指针
+/// 本身；NULL 安全；调用方自行置空）。
 IMAGE2DALG_EXPORT void Image2DAlg_FreeLineFits(Image2DAlg_LineFit* lines);
 
 
@@ -1938,12 +2331,30 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeLineFits(Image2DAlg_LineFit* lines);
 /// [in]  n_features    ORB 特征点上限（典型 500，<= 0 → -3）
 /// [in]  ratio         Lowe 比率测试系数（典型 0.7~0.8；(0,1) 越界 → -3）
 /// [out] m             仿射 2x3 行主序（in1 → in2，RANSAC 内点最小二乘）
-/// [out] out_matches   malloc 匹配点对数组（用 FreeOrbMatches 释放）：
+/// [out] out_matches   malloc 匹配点对数组（用 Image2DAlg_FreeOrbMatches 释放）：
 ///                     x1/y1 = 图1 特征点，x2/y2 = 图2 对应点，distance = Hamming
-/// [out] out_count     比率测试后匹配对数
+/// [out] out_count     比率测试后匹配对数。失败状态：-1/-3 路径不写任何输出；
+///                     参数校验通过后先置 *out_matches = NULL、*out_count = 0、
+///                     *out_inliers = 0 再开工，故 -2 与 -4 路径下 out_matches 仍为 NULL、
+///                     out_count 仍为 0（-4 时 inliers 已回填、可用返回码区分）；
+///                     m[6] 只在完全成功时写入，任何失败均保持调用方初值
 /// [out] out_inliers   RANSAC 内点数（仿射质量指标：>= 10 视为可靠）
-/// 返回：0 成功；-2 特征/匹配不足（< 3 对或无法求解仿射——平坦图属正常）；
-///       其余错误码同全局约定。
+/// 返回：0 成功；-1 空指针（m 或 out_matches/out_count/out_inliers 任一为 NULL）
+///       或空图；-3 n_features <= 0、ratio 不在 (0,1)、通道数非 1/3/4；
+///       -2 特征/匹配不足（任一侧特征点 < 4、比率测试后匹配 < 3 对、仿射不可解——
+///          平坦/无纹理图属正常业务结果，不是配置错误）；
+///       -4 匹配数组 malloc 失败；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_OrbMatch* mt = NULL;  int nc = 0, ni = 0;
+///   double m[6] = {1,0,0, 0,1,0};       // 失败时保持此初值
+///   int rc = Image2DAlg_ORBAlign(&in1, &in2, 500, 0.7, m, &mt, &nc, &ni);
+///   if (rc == 0) {
+///       Image2DAlg_Image aligned = {0};
+///       // m 方向为 in1 → in2：把 in1 重采样到 in2 帧
+///       int rc2 = Image2DAlg_WarpAffine(&in1, m, in2.width, in2.height, 1, &aligned);
+///       if (rc2 == 0) Image2DAlg_FreeImage(&aligned);
+///   }
+///   Image2DAlg_FreeOrbMatches(mt);   // NULL 安全；-2/-4 时 mt 仍为 NULL
 typedef struct Image2DAlg_OrbMatch {
     double x1, y1;    // 图1 特征点
     double x2, y2;    // 图2 对应特征点
@@ -2010,6 +2421,11 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeOrbMatches(Image2DAlg_OrbMatch* matches);
 ///                           （纯平坦图无检出属正常，不是错误）
 /// [out] out_count           检出点数
 /// 返回：0 成功；-1 空指针/空图；-3 参数越界；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Point2f* pts = NULL;  int np = 0;
+///   int rc = Image2DAlg_FastFeatures(&gray, 20, 1, &pts, &np);
+///   if (rc == 0 && np > 0) { /* 可作 ComputeDescriptors 的关键点输入 */ }
+///   Image2DAlg_FreePoint2f(pts);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_FastFeatures(const Image2DAlg_Image* in,
                                               int threshold, int nonmax_suppression,
                                               Image2DAlg_Point2f** out_points, int* out_count);
@@ -2042,7 +2458,7 @@ typedef struct Image2DAlg_Descriptors {
 /// [in]  n_features  仅 ORB 有效（<= 0 取默认 500，同 ORBAlign）；其他类型忽略
 /// [out] out         调用方分配的结构体，本库填充字段；data/fdata 用
 ///                   Image2DAlg_FreeDescriptors 释放（结构体本身归调用方）。
-///                   内存归属注记：重复调用前须先 FreeDescriptors（本库不释放
+///                   内存归属注记：重复调用前须先 Image2DAlg_FreeDescriptors（本库不释放
 ///                   旧缓冲，否则泄漏）；校验失败（-1/-2/-3）不动 out 原有内容
 /// 返回：0 成功；-1 空指针/空图；-2 关键点越界/算子丢弃导致无法计算描述子；
 ///       -3 参数/枚举越界；-4 内存不足；-99 OpenCV 异常。
@@ -2075,6 +2491,18 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeDescriptors(Image2DAlg_Descriptors* d);
 /// 返回：0 成功；-1 空指针；-2 匹配对数 < 2（平坦图属正常）；
 ///       -3 参数越界或两描述子 type/dim/is_float 不一致；-4 内存不足；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   Image2DAlg_OrbMatch* mt = NULL;  int nc = 0;
+///   int rc = Image2DAlg_MatchFeatures(&d1, &d2, p1, p2, 0.7, &mt, &nc);
+///   if (rc == 0) {
+///       double m[6] = {1,0,0, 0,1,0};  int ni = 0;
+///       if (Image2DAlg_EstimateAffinePartial(mt, nc, 3.0, m, &ni) == 0) {
+///           Image2DAlg_Image aligned = {0};
+///           int rc2 = Image2DAlg_WarpAffine(&in1, m, in2.width, in2.height, 1, &aligned);
+///           if (rc2 == 0) Image2DAlg_FreeImage(&aligned);
+///       }
+///   }
+///   Image2DAlg_FreeOrbMatches(mt);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_MatchFeatures(const Image2DAlg_Descriptors* d1,
                                                const Image2DAlg_Descriptors* d2,
                                                const Image2DAlg_Point2f* pts1,
@@ -2095,6 +2523,16 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchFeatures(const Image2DAlg_Descriptors* d1,
 ///                                  清零，求解失败/异常时为 0
 /// 返回：0 成功；-1 空指针；-2 点数不足或无法求解；-3 参数越界；
 ///       -99 OpenCV 异常。
+/// 调用链示例：
+///   double m[6] = {1,0,0, 0,1,0};       // 失败时保持此初值
+///   int ni = 0;
+///   int rc = Image2DAlg_EstimateAffinePartial(mt, nc, 3.0, m, &ni);
+///   if (rc == 0) {
+///       Image2DAlg_Image aligned = {0};
+///       int rc2 = Image2DAlg_WarpAffine(&in1, m, out_w, out_h, 1, &aligned);
+///       if (rc2 == 0) Image2DAlg_FreeImage(&aligned);
+///   }
+///   // m 为定长 6 元素数组、ni 为标量，均由调用方持有，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_EstimateAffinePartial(const Image2DAlg_OrbMatch* matches,
                                                        int count,
                                                        double ransac_reproj_threshold,
@@ -2109,6 +2547,16 @@ IMAGE2DALG_EXPORT int Image2DAlg_EstimateAffinePartial(const Image2DAlg_OrbMatch
 ///                                  求解失败/异常时为 0
 /// 返回：0 成功；-1 空指针；-2 点数不足或退化（如所有点共线）；-3 参数越界；
 ///       -99 OpenCV 异常。
+/// 调用链示例：
+///   double h[9] = {1,0,0, 0,1,0, 0,0,1};   // 失败时保持此初值
+///   int ni = 0;
+///   int rc = Image2DAlg_FindHomography(mt, nc, 3.0, h, &ni);
+///   if (rc == 0) {
+///       Image2DAlg_Image aligned = {0};
+///       int rc2 = Image2DAlg_WarpPerspective(&in1, h, out_w, out_h, 1, &aligned);
+///       if (rc2 == 0) Image2DAlg_FreeImage(&aligned);
+///   }
+///   // h 为定长 9 元素数组、ni 为标量，均由调用方持有，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_FindHomography(const Image2DAlg_OrbMatch* matches,
                                                 int count,
                                                 double ransac_reproj_threshold,
@@ -2135,12 +2583,21 @@ IMAGE2DALG_EXPORT int Image2DAlg_FindHomography(const Image2DAlg_OrbMatch* match
 /// [out] out_desc           调用方分配的结构体，本库填充字段（data/fdata 缓冲用
 ///                          Image2DAlg_FreeDescriptors 释放，结构体本身归调用方）；
 ///                          传 NULL = 只检测不取描述子
-/// 内存契约：out_points 为二级指针（本库 malloc 配 FreePoint2f）；out_desc 为
-/// 一级结构体指针（调用方分配，其 data/fdata 缓冲由本库 malloc 配 FreeDescriptors）。
+/// 内存契约：out_points 为二级指针（本库 malloc 配 Image2DAlg_FreePoint2f）；out_desc 为
+/// 一级结构体指针（调用方分配，其 data/fdata 缓冲由本库 malloc 配 Image2DAlg_FreeDescriptors）。
 /// 失败语义：-1 校验失败不写任何输出；-4/-99 时 *out_points/*out_count 已置
 /// NULL/0、out_desc 已清零（本库保证失败出口无残留缓冲）。
-/// 返回：0 成功；-1 空指针/空图；-4 内存不足；-99 OpenCV 异常。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   Image2DAlg_Point2f* pts = NULL;  int np = 0;
+///   Image2DAlg_Descriptors desc = {0};
+///   int rc = Image2DAlg_BriskFeatures(&in, 500, 0.02, &pts, &np, &desc);
+///   if (rc == 0 && np > 0) {
+///       // pts[0..np) 关键点，desc.data 为 np*dim 字节，可直接喂 MatchFeatures
+///   }
+///   Image2DAlg_FreePoint2f(pts);        // 一级出参：库内 malloc 的点数组
+///   Image2DAlg_FreeDescriptors(&desc);  // 二级出参：清 data/fdata（struct 本身归调用方）
 IMAGE2DALG_EXPORT int Image2DAlg_BriskFeatures(const Image2DAlg_Image* in, int n_features,
                                                double contrast_threshold,
                                                Image2DAlg_Point2f** out_points, int* out_count,
@@ -2152,7 +2609,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_BriskFeatures(const Image2DAlg_Image* in, int n
 /// [in]  contrast_threshold 见上方映射表（AKAZE threshold，float）
 /// 其余同 BriskFeatures（out_desc 为 AKAZE 描述子；关键点由 detectAndCompute
 /// 自产，无 ComputeDescriptors 对外部关键点的 class_id 约束）。
+/// 内存契约：out_points malloc 配 Image2DAlg_FreePoint2f；无检出时 *out_points = NULL、
+/// *out_count = 0、out_desc 已清零、仍返回 0（平坦图属正常）；out_desc 结构体归调用方，
+/// 其 data/fdata 缓冲配 Image2DAlg_FreeDescriptors。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   Image2DAlg_Point2f* pts = NULL;  int np = 0;
+///   Image2DAlg_Descriptors desc = {0};
+///   int rc = Image2DAlg_AkazeFeatures(&in, 500, 0.001, &pts, &np, &desc);
+///   if (rc == 0 && np > 0) { /* desc.data 为 np*dim 字节 */ }
+///   Image2DAlg_FreePoint2f(pts);        // 一级出参释放
+///   Image2DAlg_FreeDescriptors(&desc);  // 二级出参释放（两处都不可漏）
 IMAGE2DALG_EXPORT int Image2DAlg_AkazeFeatures(const Image2DAlg_Image* in, int n_features,
                                                double contrast_threshold,
                                                Image2DAlg_Point2f** out_points, int* out_count,
@@ -2164,7 +2632,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_AkazeFeatures(const Image2DAlg_Image* in, int n
 /// [in]  contrast_threshold 见上方映射表（SIFT contrastThreshold）
 /// 其余同 BriskFeatures（out_desc 为浮点描述子：is_float=1、fdata 有效）。
 /// 注：SIFT 自 OpenCV 4.4.0 起进入主库 features2d（同 ComputeDescriptors 的说明）。
+/// 内存契约：out_points malloc 配 Image2DAlg_FreePoint2f；无检出时 *out_points = NULL、
+/// *out_count = 0、out_desc 已清零、仍返回 0（平坦图属正常）；out_desc 结构体归调用方，
+/// 其 fdata 缓冲配 Image2DAlg_FreeDescriptors。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；-4 内存不足；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   Image2DAlg_Point2f* pts = NULL;  int np = 0;
+///   Image2DAlg_Descriptors desc = {0};
+///   int rc = Image2DAlg_SiftFeatures(&in, 500, 0.04, &pts, &np, &desc);
+///   if (rc == 0 && np > 0) { /* is_float=1，浮点描述子在 desc.fdata */ }
+///   Image2DAlg_FreePoint2f(pts);        // 一级出参释放
+///   Image2DAlg_FreeDescriptors(&desc);  // 二级出参释放（fdata 走同函数）
 IMAGE2DALG_EXPORT int Image2DAlg_SiftFeatures(const Image2DAlg_Image* in, int n_features,
                                               double contrast_threshold,
                                               Image2DAlg_Point2f** out_points, int* out_count,
@@ -2188,6 +2667,11 @@ IMAGE2DALG_EXPORT int Image2DAlg_SiftFeatures(const Image2DAlg_Image* in, int n_
 ///                         -4/-99 时同样置空（-1 校验失败不写输出）
 /// [out] out_count         斑点数
 /// 返回：0 成功；-1 空指针/空图；-3 通道不支持；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_BlobFeature* bl = NULL;  int nbl = 0;
+///   int rc = Image2DAlg_BlobDetect(&gray, 10.0, 1000.0, 0.5, 0.9, &bl, &nbl);
+///   if (rc == 0) { /* bl[i].x/y 中心，bl[i].radius 半径（直径/2） */ }
+///   Image2DAlg_FreeBlobFeatures(bl);   // NULL 安全
 typedef struct Image2DAlg_BlobFeature {
     float x, y;      // 斑点中心（像素）
     float radius;    // 斑点半径（像素，直径/2——SimpleBlobDetector 的尺寸为斑点
@@ -2260,6 +2744,11 @@ IMAGE2DALG_EXPORT void Image2DAlg_FreeBlobFeatures(Image2DAlg_BlobFeature* blobs
 /// 返回：0 成功；-1 空指针/空图；-2 特征/匹配不足（任一图无检出关键点或
 ///       比率测试后 < 2 对——平坦图属正常）；-3 参数越界；-4 内存不足；
 ///       -99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_OrbMatch* mt = NULL;  int nc = 0;
+///   int rc = Image2DAlg_DetectAndMatch(&in1, &in2, 0, 500, 0.7, &mt, &nc);
+///   if (rc == 0) { /* type 决定检测器（0=ORB 1=BRISK 2=AKAZE 3=SIFT） */ }
+///   Image2DAlg_FreeOrbMatches(mt);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_DetectAndMatch(const Image2DAlg_Image* in1,
                                                 const Image2DAlg_Image* in2,
                                                 int type, int n_features, double ratio,
@@ -2303,6 +2792,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_DetectAndMatch(const Image2DAlg_Image* in1,
 /// 返回：0 成功；-1 空指针/空图（含 out_status 为 NULL）；-2 无（本接口不判
 ///       特征不足）；-3 参数越界（win_size <= 0 / max_level < 0 / count < 1 /
 ///       两图尺寸不一致）；-4 内存不足；-99 OpenCV 异常。
+/// 调用链示例：
+///   Image2DAlg_Point2f* next_pts = NULL;
+///   unsigned char* status = (unsigned char*)calloc((size_t)count, 1);  // 调用方按 count 字节预分配
+///   int rc = Image2DAlg_CalcOpticalFlowPyrLK(&prev, &next, pts, count, 21, 3,
+///                                            &next_pts, status);
+///   if (rc == 0) {
+///       for (int i = 0; i < count; ++i) {
+///           if (status[i]) { /* next_pts[i] 为第 i 点跟踪结果 */ }
+///       }
+///   }
+///   Image2DAlg_FreePoint2f(next_pts);   // 库内 malloc，必须释放
+///   free(status);                       // 调用方缓冲，自行释放
 IMAGE2DALG_EXPORT int Image2DAlg_CalcOpticalFlowPyrLK(const Image2DAlg_Image* prev,
                                                       const Image2DAlg_Image* next,
                                                       const Image2DAlg_Point2f* pts, int count,
@@ -2346,6 +2847,14 @@ IMAGE2DALG_EXPORT int Image2DAlg_CalcOpticalFlowPyrLK(const Image2DAlg_Image* pr
 /// 返回：0 成功；-1 空指针/空图；-2 不收敛/相关性不足（判定口径：OpenCV 抛出
 ///       ECC 不收敛异常，或返回相关系数 < 0.5——两图无结构/形变过大属正常，
 ///       调用方可重试）；-3 参数越界；-99 其余 OpenCV 异常。
+/// 调用链示例：
+///   double m[9] = {1,0,0, 0,1,0, 0,0,1};   // 失败时保持此初值
+///   double corr = 0;
+///   int rc = Image2DAlg_FindTransformECC(&templ, &input, 1, 50, 1e-5, m, &corr);
+///   // m 为 ECC 方向（等价 cv::warpAffine(input, m, WARP_INVERSE_MAP)）：
+///   //   本库 WarpAffine/WarpPerspective 只做正向映射，串联前须先求逆
+///   //   （motion_type 0/1 取 m[0..5] 求 2x3 逆；motion_type 2 求 3x3 逆）。
+///   // m 与 corr 均由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_FindTransformECC(const Image2DAlg_Image* templ,
                                                   const Image2DAlg_Image* input,
                                                   int motion_type, int max_iters,
@@ -2375,6 +2884,11 @@ IMAGE2DALG_EXPORT int Image2DAlg_FindTransformECC(const Image2DAlg_Image* templ,
 ///                     单峰可信；典型 > 0.3 可信）
 /// 返回：0 成功；-1 空指针/空图；-3 尺寸不一致；-99 OpenCV 异常。
 /// 注：不启用窗口函数（cv 默认 noArray），强边缘效应场景由调用方先平滑。
+/// 调用链示例：
+///   double dx = 0, dy = 0, resp = 0;
+///   int rc = Image2DAlg_PhaseCorrelate(&g1, &g2, &dx, &dy, &resp);
+///   if (rc == 0) { /* 平移估计 (dx,dy)；resp 为峰值可信度（> 0.3 典型可信） */ }
+///   // 三个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_PhaseCorrelate(const Image2DAlg_Image* a,
                                                 const Image2DAlg_Image* b,
                                                 double* out_dx, double* out_dy,
@@ -2418,8 +2932,9 @@ IMAGE2DALG_EXPORT int Image2DAlg_PhaseCorrelate(const Image2DAlg_Image* a,
 ///                       显式比对，任意 min_disparity 下无效像素恒为 0；
 ///                       返回非 0 时 out_disparity->data 保持调用方内容未写
 /// 返回：0 成功；-1 空指针/空图（含 out_disparity->data 为 NULL）；-3 参数越界
-///       （num_disparities <= 0 或非 16 倍数、两图尺寸不一致、out 容器
-///       尺寸/通道不匹配）；-4 内存不足；-99 OpenCV 异常。
+///       （num_disparities <= 0 或非 16 倍数、block_size 非法、两图尺寸/通道不一致、
+///       out 容器尺寸/通道不匹配）；-99 OpenCV 异常。
+///       无 -4：视差直写调用方预分配的 out_disparity->data，本函数不 malloc。
 /// 注：SGBM 搜索窗随视差数向左越出右图边界——左图 x < min_disparity +
 ///     num_disparities 的条带内视差不可靠（OpenCV SGBM 特性），可靠视差区
 ///     大致从 x >= min_disparity + num_disparities 开始。
@@ -2459,6 +2974,11 @@ IMAGE2DALG_EXPORT int Image2DAlg_StereoMatch(const Image2DAlg_Image* left,
 ///                      与平移（世界系 -> 相机系）；返回非 0 时不写入
 /// 返回：0 成功；-1 空指针；-2 点数不足（< 4）或求解失败（退化配置）；
 ///       -3 dist_count 非 0/4/5/8/12/14；-99 OpenCV 异常。
+/// 调用链示例：
+///   double rvec[3] = {0}, tvec[3] = {0};
+///   int rc = Image2DAlg_SolvePnP(obj3N, img_pts, n, kmat, dist, 5, rvec, tvec);
+///   if (rc == 0) { /* rvec 旋转向量（Rodrigues），tvec 世界系 -> 相机系平移 */ }
+///   // 两个定长出参数组由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_SolvePnP(const double* object_points,  /* 3N */
                                           const Image2DAlg_Point2f* image_points,
                                           int count, const double camera_matrix[9],
@@ -2492,10 +3012,13 @@ IMAGE2DALG_EXPORT int Image2DAlg_SolvePnP(const double* object_points,  /* 3N */
 /// Laplacian 算子（二阶导：边缘/纹理增强）。
 /// [in]  ksize   核边长（1/3/5/7，奇数；其余 -> -3）
 /// [in]  scale   结果缩放系数（>0；1 = 原始值）
-/// [out] out     同 MedianBlur 容器约定。深度规则：浮点输入 -> 同深度（保留
+/// [out] out     同 MedianBlur 容器约定：malloc 新紧排缓冲（width/height/channels
+///               同输入），用 Image2DAlg_FreeImage 释放；返回非 0 时 out->data
+///               保持调用方内容未写。深度规则：浮点输入 -> 同深度（保留
 ///               符号）；8U/16U 输入 -> CV_16S 中间结果取绝对值 × scale 后
 ///               饱和回原深度（负响应折叠为正，工业边缘增强常用口径）
-/// 返回：0 成功；-1 空指针；-3 ksize 非法/scale <= 0/容器不匹配；-99 OpenCV 异常。
+/// 返回：0 成功；-1 空指针；-3 ksize 非法/scale <= 0/容器不匹配（含通道数非 1/3/4）；
+///       -4 内存不足；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Laplacian(const Image2DAlg_Image* in, int ksize,
                                            double scale, Image2DAlg_Image* out);
 
@@ -2520,10 +3043,12 @@ IMAGE2DALG_EXPORT int Image2DAlg_Laplacian(const Image2DAlg_Image* in, int ksize
 /// 自定义卷积核（filter2D：任意线性滤波，锐化/模板匹配核/边缘核）。
 /// [in]  kernel   float 数组，ksize*ksize 个元素行主序（锚点 = 核中心）
 /// [in]  ksize    核边长（奇数，1~51；核元素全 0 也合法——输出全 0 图）
-/// [out] out      同 MedianBlur 容器约定。深度规则：8U/16U 输入 -> CV_16S
+/// [out] out      同 MedianBlur 容器约定：malloc 新紧排缓冲（width/height/channels
+///                同输入），用 Image2DAlg_FreeImage 释放；返回非 0 时 out->data
+///                保持调用方内容未写。深度规则：8U/16U 输入 -> CV_16S
 ///                中间结果取绝对值后饱和回原深度；浮点输入 -> 同深度（保留符号）
 /// 返回：0 成功；-1 空指针；-3 ksize 非法（<1、>51、偶数）/kernel 为 NULL/
-///       容器不匹配；-99 OpenCV 异常。
+///       容器不匹配（含通道数非 1/3/4）；-4 内存不足；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_Filter2D(const Image2DAlg_Image* in,
                                           const float* kernel, int ksize,
                                           Image2DAlg_Image* out);
@@ -2571,7 +3096,7 @@ IMAGE2DALG_EXPORT int Image2DAlg_Filter2D(const Image2DAlg_Image* in,
 ///                       口径；cv photo 模块 NLMeans 支持 CV_8U/CV_16U，32F 不适用）
 /// 返回：0 成功；-1 空指针/空图（in/out 为 NULL、data 为空、宽高 <= 0）；
 ///       -3 h <= 0、h_color <= 0、search_window <= template_window 或容器不匹配
-///       （通道非 1/3/4）；-99 OpenCV 异常。
+///       （通道非 1/3/4）；-4 内存不足；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_DenoiseNLMeans(const Image2DAlg_Image* in,
                                                 double h, double h_color,
                                                 int template_window, int search_window,
@@ -2594,7 +3119,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_DenoiseNLMeans(const Image2DAlg_Image* in,
 ///                      深度的紧排缓冲（CV_32F 时按 float 位流解读），用
 ///                      Image2DAlg_FreeImage 释放
 /// 返回：0 成功；-1 空指针/空图；-3 参数/组合非法（distance_type、mask_size、
-///       dst_type 取值或与 distance_type 的搭配不支持）；-99 OpenCV 异常。
+///       dst_type 取值或与 distance_type 的搭配不支持）；-4 内存不足；
+///       -99 OpenCV 异常。
 /// 暂未节点化（后续按需，见 coverage matrix §五）。
 IMAGE2DALG_EXPORT int Image2DAlg_DistanceTransform(const Image2DAlg_Image* in, int distance_type,
                                                    int mask_size, int dst_type,
@@ -2615,8 +3141,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_DistanceTransform(const Image2DAlg_Image* in, i
 /// [out] out_filled       重绘像素个数（必填，NULL -> -1）
 /// 输入不被修改（内部拷贝工作副本后就地填充）。
 /// 返回：0 成功；-1 空指针/空图（含 out_filled）；-2 填充失败（底层返回 -1）；
-///       -3 非 1 通道/种子越界；-99 OpenCV 异常。
+///       -3 非 1 通道/种子越界；-4 内存不足（输出图 malloc 失败——此时 out 的
+///       width/height/channels 已回填、data 仍为 NULL，用 FreeImage 释放安全）；
+///       -99 OpenCV 异常。
 /// 暂未节点化（后续按需，见 coverage matrix §五）。
+/// 调用链示例：
+///   Image2DAlg_Image filled = {0};
+///   int rect[4] = {0};  int nfill = 0;
+///   int rc = Image2DAlg_FloodFill(&bin, 100, 120, 255.0, 2.0, 2.0,
+///                                &filled, rect, &nfill);
+///   if (rc == 0) { /* rect = {x,y,w,h} 填充区包围盒；nfill 为填充像素数 */ }
+///   Image2DAlg_FreeImage(&filled);   // -4 时 data 为 NULL，释放安全；rect/nfill 已写
 IMAGE2DALG_EXPORT int Image2DAlg_FloodFill(const Image2DAlg_Image* in, int seed_x, int seed_y,
                                            double new_val, double lo_diff, double up_diff,
                                            Image2DAlg_Image* out, int out_rect[4], int* out_filled);
@@ -2631,12 +3166,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_FloodFill(const Image2DAlg_Image* in, int seed_
 ///                      解读，不能经 Wrap 当 8U 读；channels 仅作契约校验
 /// [in]  interpolation  0 = INTER_NEAREST / 1 = INTER_LINEAR / 2 = INTER_CUBIC
 ///                      （其他 -> -3；与 cv 枚举同值直传）
-/// [out] out            尺寸同输入（malloc 新紧排缓冲）
+/// [out] out            尺寸与通道数同输入（malloc 新紧排缓冲，用
+///                      Image2DAlg_FreeImage 释放；-4 时 data 为 NULL）
 /// in/map1/map2 宽高必须一致（否则 -3）。
 /// 返回：0 成功；-1 空指针/空图（in/map1/map2/out 任一为 NULL 或空容器）；
 ///       -3 宽高不一致 / interpolation 非法 / map 契约不符（channels != 1）；
-///       -99 OpenCV 异常。
+///       -4 内存不足；-99 OpenCV 异常。
 /// 暂未节点化（后续按需，见 coverage matrix §五）。
+/// 调用链示例：
+///   Image2DAlg_Image dst = {0};
+///   int rc = Image2DAlg_Remap(&src, &map1, &map2, 1, &dst);
+///   if (rc == 0) { /* dst 为重映射结果（与 src 同尺寸同通道） */ }
+///   Image2DAlg_FreeImage(&dst);   // -4 时 data 为 NULL，释放安全
 IMAGE2DALG_EXPORT int Image2DAlg_Remap(const Image2DAlg_Image* in, const Image2DAlg_Image* map1,
                                        const Image2DAlg_Image* map2, int interpolation,
                                        Image2DAlg_Image* out);
@@ -2651,7 +3192,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_Remap(const Image2DAlg_Image* in, const Image2D
 ///                       1 = WARP_POLAR_LOG（对数极坐标，径向尺度不变；
 ///                       其他 -> -3）
 /// [out] out             dsize_w×dsize_h，通道数同输入（malloc 新紧排缓冲）
-/// 返回：0 成功；-1 空指针/空图；-3 flags/dsize/max_radius 非法；-99 OpenCV 异常。
+/// 返回：0 成功；-1 空指针/空图；-3 flags/dsize/max_radius 非法；-4 内存不足；
+///       -99 OpenCV 异常。
 /// 暂未节点化（后续按需，见 coverage matrix §五）。
 IMAGE2DALG_EXPORT int Image2DAlg_WarpPolar(const Image2DAlg_Image* in, int dsize_w, int dsize_h,
                                            double center_x, double center_y, double max_radius,
@@ -2684,12 +3226,27 @@ IMAGE2DALG_EXPORT int Image2DAlg_ContourHausdorff(const float* xy_a, int count_a
 ///                      <= 0 逐组走纯最小二乘
 /// [in]  seed           RANSAC 随机种子（固定可复现）
 /// [in]  max_iters      RANSAC 迭代上限（< 1 按 1000）
-/// [out] out_fits       每组拟合结果 {cx, cy, r, rms}；失败组各字段置 0
-/// [out] out_valid      每组有效性 1/0（点数 < 3 或拟合失败 = 0）
+/// [out] out_fits       每组拟合结果 {cx, cy, r, rms}（单位像素，rms 为点到圆
+///                      周残差 RMS）；调用方预分配 group_count 个元素，本函数不
+///                      malloc；无效组各字段显式置 0
+/// [out] out_valid      每组有效性 1/0（点数 < 3 或拟合失败 = 0）；调用方预分配
+///                      group_count 个元素，本函数不 malloc
+/// 失败状态：-1/-3 时 out_fits 与 out_valid 均不被写（保持调用方原值）；返回 0 时
+///       两块缓冲整组写满（无效组亦显式清零/置 0），无残留旧值。
 /// 返回：0 成功（模块统一口径；成功组数 = out_valid 中 1 的个数，
 ///       不承载在返回值上）；-1 空指针；-3 group_count <= 0
 ///       或 group_offsets 非法（非 0 起/不单调/末值超界）；-99 OpenCV 异常。
 /// 暂未节点化（后续按需，见 coverage matrix §五）。
+/// 调用链示例：
+///   const int G = 3;
+///   int off[4] = {0, 40, 90, 140};        // 0 起、单调递增、末值 = 总点数
+///   Image2DAlg_CircleFit fits[3];
+///   unsigned char valid[3] = {0};
+///   int rc = Image2DAlg_FitCircleBatch(xy, off, G, 2.0, fits, valid, 1234u, 200);
+///   if (rc == 0) {
+///       for (int g = 0; g < G; ++g) if (valid[g]) { /* fits[g].cx/cy/r/rms */ }
+///   }
+///   // 两组出参由调用方按 group_count 预分配，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_FitCircleBatch(const float* xy, const int* group_offsets,
                                                 int group_count, double threshold,
                                                 Image2DAlg_CircleFit* out_fits,
@@ -2732,6 +3289,18 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitCircleBatch(const float* xy, const int* grou
 ///                      tile_count
 /// 返回：0 成功；-1 空指针/空图；-3 tile 参数非法 / 两图尺寸通道不符 / 容量不足；
 ///       -99 OpenCV 异常。
+/// 调用链示例：
+///   const int CAP = 64;
+///   double dx[CAP], dy[CAP], resp[CAP];
+///   int ncap = CAP;                     // 入参 = 容量；出参 = 实际 tile 数
+///   int rc = Image2DAlg_PhaseCorrelateBatch(&g1, &g2, 128, 128,
+///                                           dx, dy, resp, &ncap);
+///   if (rc == 0) {
+///       for (int i = 0; i < ncap; ++i) { /* 第 i tile 的 dx/dy/resp */ }
+///   } else if (rc == -3 && ncap > CAP) {
+///       // 容量不足：ncap 已回填为所需 tile 数，扩容后重调本函数
+///   }
+///   // 三个数组由调用方预分配，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_PhaseCorrelateBatch(const Image2DAlg_Image* ref,
                                                      const Image2DAlg_Image* moved,
                                                      int tile_w, int tile_h,
@@ -2766,7 +3335,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_PhaseCorrelateBatch(const Image2DAlg_Image* ref
 ///                      灰度过渡）/ 1 = INTER_LINEAR（灰度/连续图；其他 -> -3）
 /// [out] out            同尺寸同通道（malloc 新紧排缓冲，用 Image2DAlg_FreeImage
 ///                      释放）
-/// 返回：0 成功；-1 空指针/空图；-3 interpolation 非法；-99 OpenCV 异常。
+/// 返回：0 成功；-1 空指针/空图；-3 interpolation 非法；-4 内存不足；
+///       -99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_OffsetRemap(const Image2DAlg_Image* in, double dx, double dy,
                                              int interpolation, Image2DAlg_Image* out);
 
@@ -2799,6 +3369,12 @@ IMAGE2DALG_EXPORT int Image2DAlg_OffsetRemap(const Image2DAlg_Image* in, double 
 ///                      非 0 像素视为缺陷前景）
 /// [out] out_matched/out_new/out_missed  三类像素计数（必填，任一 NULL -> -1）
 /// 返回：0 成功；-1 空指针/空图；-3 非 8U 单通道/尺寸不一致；-99 OpenCV 异常。
+/// 调用链示例：
+///   int matched = 0, fresh = 0, missed = 0;
+///   int rc = Image2DAlg_MaskShiftRecheck(&golden_mask, &current_mask, dx, dy,
+///                                        &matched, &fresh, &missed);
+///   if (rc == 0) { /* 三类像素计数：确认 / 新增 / 消失 */ }
+///   // 三个标量出参由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_MaskShiftRecheck(const Image2DAlg_Image* golden_mask,
                                                   const Image2DAlg_Image* current_mask,
                                                   double dx, double dy,
@@ -2836,12 +3412,25 @@ IMAGE2DALG_EXPORT int Image2DAlg_MaskShiftRecheck(const Image2DAlg_Image* golden
 /// 不相交 = 直接放置（画布空隙为 0）。
 /// [in]  base/next      两张同通道图（通道数不一致 -> -3；尺寸可不同）
 /// [in]  dx/dy          next 相对 base 的平移量（像素；floor 取整后整数拼接）
-/// [out] out_origin_x/out_origin_y  base 的 (0,0) 在输出画布中的位置（必填，
-///                      任一 NULL -> -1）
+/// [out] out_origin_x/out_origin_y  base 的 (0,0) 在输出画布中的位置（像素；
+///                      必填，任一 NULL -> -1）；负值表示 base 的左上部分被画布
+///                      边界裁掉；调用方栈上标量，本函数不 malloc
 /// [out] out            画布（malloc 新紧排缓冲，用 Image2DAlg_FreeImage 释放；
 ///                      通道数同输入；画布尺寸按输入动态确定，调用方读
 ///                      out->width/height 使用）
 /// 返回：0 成功；-1 空指针/空图；-3 通道数不一致；-4 画布内存不足；-99 OpenCV 异常。
+/// 失败状态：-1/-3 时 out_origin_x/out_origin_y 与 out 均不被写；-4（画布 malloc
+///       失败）时两个原点已写入、out 的 width/height/channels 已回填但 out->data
+///       为 NULL（用 Image2DAlg_FreeImage 释放安全）——按返回码整体判失败，勿用
+///       这张半成品画布。
+/// 调用链示例：
+///   int ox = 0, oy = 0;
+///   Image2DAlg_Image canvas = {0};
+///   int rc = Image2DAlg_StitchBlend(&base, &next, 100.0, 40.0, &ox, &oy, &canvas);
+///   if (rc == 0) {
+///       // next 原点落在画布 (ox,oy)：next(x,y) 对应 canvas(x+ox, y+oy)
+///   }
+///   Image2DAlg_FreeImage(&canvas);   // -4 时 data 为 NULL，释放安全；原点多已写入
 IMAGE2DALG_EXPORT int Image2DAlg_StitchBlend(const Image2DAlg_Image* base,
                                              const Image2DAlg_Image* next,
                                              double dx, double dy,
@@ -2898,6 +3487,17 @@ IMAGE2DALG_EXPORT int Image2DAlg_StitchBlend(const Image2DAlg_Image* base,
 /// 返回：0 成功；-1 空指针/空图；-2 粗对位失败（模板全尺度越界/得分无效）或
 ///       精修匹配不足（< 3 对/内点 < 8——小样本仿射解不可信）或求解失败
 ///       ——平坦图属正常失败；-3 参数越界；-99 OpenCV 异常。
+/// 调用链示例：
+///   double m[6] = {1,0,0, 0,1,0};       // 失败时保持此初值
+///   int ni = 0;  double rough = 0;
+///   int rc = Image2DAlg_TemplateAffineAlign(&golden, &cur, 0.95, 1.05, -5.0, 5.0,
+///                                           500, 0.7, 3.0, m, &ni, &rough);
+///   if (rc == 0) {
+///       Image2DAlg_Image aligned = {0};
+///       int rc2 = Image2DAlg_WarpAffine(&golden, m, cur.width, cur.height, 1, &aligned);
+///       if (rc2 == 0) Image2DAlg_FreeImage(&aligned);   // golden 落入 current 帧
+///   }
+///   // m 为定长数组、ni/rough 为标量，均由调用方持有，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_TemplateAffineAlign(const Image2DAlg_Image* golden,
                                                      const Image2DAlg_Image* current,
                                                      double rough_scale_lo, double rough_scale_hi,
@@ -2934,7 +3534,8 @@ IMAGE2DALG_EXPORT int Image2DAlg_TemplateAffineAlign(const Image2DAlg_Image* gol
 /// [in]  in    输入图（1/3/4 通道；彩色先转灰度）
 /// [out] out   与输入同尺寸的 8U 单通道谱显示图（malloc 新紧排缓冲，用
 ///             Image2DAlg_FreeImage 释放）
-/// 返回：0 成功；-1 空指针/空图；-99 OpenCV 异常。
+/// 返回：0 成功；-1 空指针/空图；-3 通道数非 1/3/4；
+///       -4 内存不足（输出缓冲 malloc 失败）；-99 OpenCV 异常。
 IMAGE2DALG_EXPORT int Image2DAlg_FourierSpectrum(const Image2DAlg_Image* in, Image2DAlg_Image* out);
 
 // @comui-node-begin
@@ -2973,9 +3574,20 @@ IMAGE2DALG_EXPORT int Image2DAlg_FourierSpectrum(const Image2DAlg_Image* in, Ima
 ///                     Image2DAlg_FreeImage 释放）
 /// [out] out_defect    缺陷增强显示图（同尺寸 8U 单通道）：|原灰度 − clean|
 ///                     逐像素绝对差按全图最大差归一化 ×255（最大差为 0 时
-///                     全黑——无周期成分被滤除）
+///                     全黑——无周期成分被滤除）；与 out_clean 同样由本库
+///                     malloc，用 Image2DAlg_FreeImage 释放（两图各自释放）
 /// 返回：0 成功；-1 空指针/空图（in/out_clean/out_defect）；-3 notch 参数非法
-///       （notch_xy 空 / notch_count < 1 / notch_radius <= 0）；-99 OpenCV 异常。
+///       （notch_xy 空 / notch_count < 1 / notch_radius <= 0）；-4 内存不足；
+///       -99 OpenCV 异常。
+/// 失败状态：-1/-3 时两出参容器不被写；-4 时可能已写 out_clean 而未写
+///       out_defect（按返回码逐个判断后再释放已写出的那一个）。
+/// 调用链示例：
+///   Image2DAlg_Image clean = {0}, defect = {0};
+///   int rc = Image2DAlg_PeriodicNotchFilter(&in, notch_xy, notch_count, 6.0,
+///                                           &clean, &defect);
+///   if (rc == 0) { /* clean 去周期纹理，defect 为缺陷增强显示图 */ }
+///   Image2DAlg_FreeImage(&clean);    // 两图各自释放；-1/-3 时未被写（data 为 NULL）
+///   Image2DAlg_FreeImage(&defect);   // -4 时可能未写，释放安全
 IMAGE2DALG_EXPORT int Image2DAlg_PeriodicNotchFilter(const Image2DAlg_Image* in,
                                                      const double* notch_xy, int notch_count,
                                                      double notch_radius,
@@ -3002,6 +3614,11 @@ IMAGE2DALG_EXPORT int Image2DAlg_PeriodicNotchFilter(const Image2DAlg_Image* in,
 /// 返回：0 成功；-1 空指针/空描述子缓冲/描述子数为 0；-3 参数越界或两描述子
 ///       type/dim/is_float 不一致；-4 内存不足；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   Image2DAlg_OrbMatch* mt = NULL;  int nc = 0;
+///   int rc = Image2DAlg_MatchFeaturesFlann(&d1, &d2, p1, p2, 0.7, &mt, &nc);
+///   if (rc == 0) { /* 后续可接 EstimateAffinePartial / FindHomography */ }
+///   Image2DAlg_FreeOrbMatches(mt);   // NULL 安全；与 MatchFeatures 同释放函数
 IMAGE2DALG_EXPORT int Image2DAlg_MatchFeaturesFlann(const Image2DAlg_Descriptors* d1,
                                                     const Image2DAlg_Descriptors* d2,
                                                     const Image2DAlg_Point2f* pts1,
@@ -3024,6 +3641,11 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchFeaturesFlann(const Image2DAlg_Descriptors
 /// 返回：0 成功；-1 空指针/空描述子缓冲/描述子数为 0；-3 参数越界或两描述子
 ///       type/dim/is_float 不一致；-4 内存不足；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   Image2DAlg_OrbMatch* mt = NULL;  int nc = 0;
+///   int rc = Image2DAlg_MatchFeaturesSymmetric(&d1, &d2, p1, p2, 0.7, &mt, &nc);
+///   if (rc == 0) { /* 双向一致性过滤后的匹配对 */ }
+///   Image2DAlg_FreeOrbMatches(mt);   // NULL 安全
 IMAGE2DALG_EXPORT int Image2DAlg_MatchFeaturesSymmetric(const Image2DAlg_Descriptors* d1,
                                                         const Image2DAlg_Descriptors* d2,
                                                         const Image2DAlg_Point2f* pts1,
@@ -3047,6 +3669,16 @@ IMAGE2DALG_EXPORT int Image2DAlg_MatchFeaturesSymmetric(const Image2DAlg_Descrip
 ///                                 校验通过后清零，求解失败/异常时为 0
 /// 返回：0 成功；-1 空指针；-2 点数不足或无法求解；-3 参数越界；-99 OpenCV 异常。
 /// C API only（节点无法持有容器缓冲，节点化需 ABI v2）。
+/// 调用链示例：
+///   double m[6] = {1,0,0, 0,1,0};       // 失败时保持此初值
+///   int ni = 0;
+///   int rc = Image2DAlg_EstimateAffineFull(mt, nc, 3.0, m, &ni);
+///   if (rc == 0) {
+///       Image2DAlg_Image aligned = {0};
+///       int rc2 = Image2DAlg_WarpAffine(&in1, m, out_w, out_h, 1, &aligned);
+///       if (rc2 == 0) Image2DAlg_FreeImage(&aligned);
+///   }
+///   // m 为定长 6 元素数组、ni 为标量，均由调用方持有，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_EstimateAffineFull(const Image2DAlg_OrbMatch* matches,
                                                     int count,
                                                     double ransac_reproj_threshold,
@@ -3091,9 +3723,21 @@ IMAGE2DALG_EXPORT int Image2DAlg_HandEyeCalib(const double* gripper2base_rt,
 ///                    无畸变（可传 NULL）
 /// [in]  dist_count   畸变系数个数（非 {0,4,5,8,12,14} → -3）
 /// [out] out_pts      count×2 扁平像素点（调用方预分配）
-/// [out] out_count    成功时回写 count
+/// [out] out_count    成功时回写 count；调用方栈上标量
+/// 内存：out_pts 由调用方预分配 count*2 个 double（本函数不 malloc，也不校验
+///       缓冲长度）；out_count 为调用方标量。
 /// 标定域 C API only，节点化需 ABI v2。
 /// 返回：0 成功；-1 空指针；-3 count/dist_count 非法；-99 OpenCV 异常。
+/// 失败状态：-1/-3 时 out_pts 与 out_count 均不被写；-99 可能已逐点写入部分
+///       out_pts（回填循环中抛异常）——按返回码整体判失败，勿读半成品。
+/// 调用链示例：
+///   double obj[3 * 4] = {0,0,0, 10,0,0, 10,10,0, 0,10,0};   // 3N 扁平物点
+///   double proj[2 * 4];                  // 调用方按 count*2 预分配
+///   int nproj = 0;
+///   int rc = Image2DAlg_ProjectPoints(obj, 4, rvec, tvec, kmat, dist, 5,
+///                                     proj, &nproj);
+///   if (rc == 0) { for (int i = 0; i < nproj; ++i) { /* (proj[2*i],proj[2*i+1]) */ } }
+///   // 出参缓冲由调用方预分配，本函数不 malloc；-99 可能只写一部分，按返回码整体判失败
 IMAGE2DALG_EXPORT int Image2DAlg_ProjectPoints(const double* obj_pts, int count,
                                                const double* rvec, const double* tvec,
                                                const double* kmat, const double* dist_coeffs,
@@ -3131,7 +3775,21 @@ IMAGE2DALG_EXPORT int Image2DAlg_UndistortImagePoints(const double* src_pts, int
 /// 链路：UndistortRectifyMap → (map1+map2) → Image2DAlg_Remap 畸变校正查表，
 /// 完全对称直接来源。
 /// 标定域 C API only，节点化需 ABI v2。
-/// 返回：0 成功；-1 空指针；-3 new_w/h、dist_count 非法；-99 OpenCV 异常。
+/// 返回：0 成功；-1 空指针；-3 new_w/h、dist_count 非法；-4 内存不足；
+///       -99 OpenCV 异常。
+/// 调用链示例：
+///   double kmat[9] = {0,0,0, 0,0,0, 0,0,1};  // [fx,0,cx, 0,fy,cy, 0,0,1]
+///   double dist[5] = {0,0,0,0,0};            // [k1,k2,p1,p2,k3]
+///   Image2DAlg_Image map1 = {0}, map2 = {0}, und = {0};
+///   int rc = Image2DAlg_UndistortRectifyMap(kmat, dist, 5, NULL, 1280, 1024,
+///                                           &map1, &map2);
+///   if (rc == 0) {
+///       // src 须为 new_w × new_h：map1/map2 为 32F 位流，成对接 Remap
+///       int rc2 = Image2DAlg_Remap(&src, &map1, &map2, 1, &und);
+///       if (rc2 == 0) Image2DAlg_FreeImage(&und);
+///   }
+///   Image2DAlg_FreeImage(&map1);   // 两张映射图各自释放
+///   Image2DAlg_FreeImage(&map2);
 IMAGE2DALG_EXPORT int Image2DAlg_UndistortRectifyMap(const double* kmat, const double* dist_coeffs,
                                                      int dist_count, const double* new_kmat,
                                                      int new_w, int new_h,
@@ -3144,12 +3802,23 @@ IMAGE2DALG_EXPORT int Image2DAlg_UndistortRectifyMap(const double* kmat, const d
 /// [in]  img_pts      count×2 扁平实测像素点
 /// [in]  count        点数（<= 0 → -3）
 /// [in]  rvec/tvec/kmat/dist_coeffs/dist_count  同 ProjectPoints 口径
-/// [out] out_errors   count 个逐点误差（调用方预分配）
-/// [out] out_mean     误差均值（= sum/count）
-/// [out] out_rms      均方根误差（= sqrt(sum(e^2)/count)）
-/// [out] out_max      最大误差
+/// [out] out_errors   count 个逐点欧氏距离（单位像素；调用方预分配 count 个
+///                    double，本函数不 malloc）
+/// [out] out_mean     误差均值（= sum/count，像素；调用方栈上标量）
+/// [out] out_rms      均方根误差（= sqrt(sum(e^2)/count)，像素）
+/// [out] out_max      最大误差（像素）
 /// 标定域 C API only，节点化需 ABI v2。
 /// 返回：0 成功；-1 空指针；-3 count/dist_count 非法；-99 OpenCV 异常。
+/// 失败状态：-1/-3 时四个出参均不被写；-99 可能已写入部分 out_errors 而三个
+///       统计量未写——按返回码整体判失败，勿读半成品。
+/// 调用链示例：
+///   double errs[4];                      // 调用方按 count 预分配
+///   double mean = 0, rms = 0, max_e = 0;
+///   int rc = Image2DAlg_CalibReprojectionStats(obj, img_pts, 4, rvec, tvec,
+///                                             kmat, dist, 5,
+///                                             errs, &mean, &rms, &max_e);
+///   if (rc == 0) { /* errs[i] 逐点重投影误差；mean/rms/max_e 统计量 */ }
+///   // 出参缓冲与三个标量均由调用方持有，本函数不 malloc，无需 Free*
 IMAGE2DALG_EXPORT int Image2DAlg_CalibReprojectionStats(const double* obj_pts, const double* img_pts,
                                                         int count, const double* rvec, const double* tvec,
                                                         const double* kmat, const double* dist_coeffs,
@@ -3189,13 +3858,14 @@ IMAGE2DALG_EXPORT int Image2DAlg_FitLineRobust(const float* xy, int count, int d
 /// [out] out       中心 / 全轴长（非半轴）/ 旋转角（转换口径同 FitEllipse：
 ///                 cv RotatedRect 的 center/size/angle 直取）
 /// 注意：点近共线等退化输入触发 cv 内部断言时抛异常，捕获后返回 -99（同 FitEllipse 先例）。
-/// 返回：0 成功；-1 空指针；-3 count < 5；-99 OpenCV 异常（退化输入）。
+/// 返回：0 成功；-1 空指针；-3 count < 5 或拟合结果轴长 <= 0；-99 OpenCV 异常（退化输入）。
 IMAGE2DALG_EXPORT int Image2DAlg_FitEllipseAMS(const float* xy, int count,
                                                Image2DAlg_EllipseFit* out);
 
 /// 椭圆拟合（Direct 法，cv::fitEllipseDirect 透传）：Fitzgibbon 直接最小二乘
 /// （偏心修正，4·Axx·Ayy − Axy² > 0 椭圆性约束），高偏心（细长）椭圆比标准
 /// 代数拟合残差更小。其余契约同 FitEllipseAMS。
+/// 返回：0 成功；-1 空指针；-3 count < 5 或拟合结果轴长 <= 0；-99 OpenCV 异常（退化输入）。
 IMAGE2DALG_EXPORT int Image2DAlg_FitEllipseDirect(const float* xy, int count,
                                                   Image2DAlg_EllipseFit* out);
 

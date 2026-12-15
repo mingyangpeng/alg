@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <utility>
 #include <vector>
@@ -710,7 +711,203 @@ int CloudProcessorImpl<PointT>::fitEllipsoidRansac(const CloudConstPtr& src, dou
     return ALGO_OK;
 }
 
-// 只显式实例化本 TU 新增的三个成员；其余成员的实例化留在 CloudProcessor.cpp。
+// ---------------------------------------------------------------------------
+// fitQuadricSurface：一般二次曲面拟合（FitModel method 12 公共段，1.12.0）
+// ---------------------------------------------------------------------------
+// 与 fitEllipsoidRansac 同一内核（设计行 / SVD 零空间 / Sampson 评分三件套逐字
+// 复用），唯一差别是**不做椭球合法性判定**（decodeEllipsoid）：
+//   椭球（正定）、双曲面/抛物面/圆柱/圆锥（不定/退化）、平面（二次项全零）都
+//   属于二次曲面族，全部作为合法候选参与内点计数。于是：
+//   1. 非有限点剔除（同前），剔除后 <9 点 → ALGO_ERR_EMPTY（10 系数最小样本 9）；
+//   2. 固定种子 mt19937 采样 9 个互异点，组数 = min(2000, C(n,9))；
+//   3. 每组解 10 系数齐次系统（设计行 [x²,y²,z²,2yz,2zx,2xy,2x,2y,2z,1]，
+//      JacobiSVD ComputeFullV 取 V.col(9)）；第二小奇异值塌陷（9 点共面/共线/
+//      重复 → 零空间维数 >= 2）→ 跳过；
+//   4. 评分口径 Sampson 一阶近似 |F|/‖∇F‖，F = xᵀMx + 2·pvᵀx + d、
+//      ∇F = 2(Mx + pv)（θ 已归一 → 度量对 θ 整体缩放不变，结果是与坐标同单位
+//      的近似几何距离）；‖∇F‖ ≈ 0（全常数多项式等退化）→ 该点不计内点；
+//      内点数最大者胜（平局保持先到，确定序）；
+//   5. 两轮内点代数最小二乘精化（同一唯一性校验；任一轮求解退化 → 沿用上一轮），
+//      精化后内点减少同样沿用上一轮。
+// 输出 coeffs 10 值 = θ 本体 [a,b,c,f,g,h,p,q,r,d]（‖θ‖=1），对应
+//   a·x²+b·y²+c·z²+2f·yz+2g·zx+2h·xy+2p·x+2q·y+2r·z+d = 0
+// 注意 θ 与 −θ 是同一曲面（齐次方程），本实现按 SVD 右奇异向量符号输出，符号
+// 不稳定——调用方比较系数时必须容忍整体符号翻转。
+template <typename PointT>
+int CloudProcessorImpl<PointT>::fitQuadricSurface(const CloudConstPtr& src, double threshold,
+                                                  std::vector<float>& coeffs,
+                                                  std::vector<int>& inlierIdx)
+{
+    coeffs.clear();
+    inlierIdx.clear();
+    // 非有限点剔除 + 原始行号映射（同 fitEllipsoidRansac 口径）
+    CloudPtr clean(new pcl::PointCloud<PointT>);
+    std::vector<int> global;
+    clean->reserve(src->size());
+    global.reserve(src->size());
+    for (size_t i = 0; i < src->size(); ++i) {
+        const PointT& pt = (*src)[i];
+        if (std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z)) {
+            clean->push_back(pt);
+            global.push_back((int)i);
+        }
+    }
+    if (clean->size() < 9)
+        return ALGO_ERR_EMPTY;   // 10 系数最小样本 9 点
+    const int n = (int)clean->size();
+
+    // 设计行（系数含 2 的约定）：[x², y², z², 2yz, 2zx, 2xy, 2x, 2y, 2z, 1]
+    auto designRow = [](const PointT& pt) {
+        const double x = pt.x, y = pt.y, z = pt.z;
+        Eigen::Matrix<double, 1, 10> row;
+        row << x * x, y * y, z * z,
+               2.0 * y * z, 2.0 * z * x, 2.0 * x * y,
+               2.0 * x, 2.0 * y, 2.0 * z, 1.0;
+        return row;
+    };
+
+    // 10 系数齐次系统求解（同 fitEllipsoidRansac）：V.col(9) 为单位零空间方向
+    auto solveQuadric = [](const Eigen::MatrixXd& rows,
+                           Eigen::Matrix<double, 10, 1>& q) -> bool {
+        if (rows.rows() < 9 || rows.cols() != 10)
+            return false;
+        Eigen::JacobiSVD<Eigen::MatrixXd> svd(rows, Eigen::ComputeFullV);
+        const Eigen::VectorXd& sv = svd.singularValues();
+        if (sv.size() < 9 || !(sv[0] > 0.0))
+            return false;
+        if (!(sv[8] >= 1e-10 * sv[0]))
+            return false;   // 零空间维数 >= 2：解不唯一
+        q = svd.matrixV().col(9);
+        const double qn = q.norm();
+        if (!(qn > 1e-12))
+            return false;
+        q /= qn;
+        return q.allFinite();
+    };
+
+    // Sampson 一阶近似距离：|F|/‖∇F‖（θ 已归一 → 对整体缩放不变）
+    Eigen::Matrix3d M;
+    Eigen::Vector3d pv;
+    double d = 0.0;
+    auto unpack = [&](const Eigen::Matrix<double, 10, 1>& th) {
+        M << th[0], th[5], th[4],
+             th[5], th[1], th[3],
+             th[4], th[3], th[2];
+        pv << th[6], th[7], th[8];
+        d = th[9];
+    };
+    auto sampson = [&](const Eigen::Vector3d& p) -> double {
+        const Eigen::Vector3d gx = M * p + pv;
+        const double gn = 2.0 * gx.norm();
+        if (!(gn > 1e-12))
+            return std::numeric_limits<double>::quiet_NaN();   // 梯度退化：不计内点
+        const double fv = p.dot(gx) + d;
+        return std::fabs(fv) / gn;
+    };
+
+    // 采样组数 = min(2000, C(n,9))（同 fitEllipsoidRansac 封顶策略）
+    long long trials = 2000;
+    if (n < 14) {
+        long long cn9 = 1;
+        for (long long kk = 1; kk <= 9; ++kk)
+            cn9 = cn9 * (n - 9 + kk) / kk;
+        if (cn9 < trials)
+            trials = cn9;
+    }
+
+    std::mt19937 rng(20261210u);   // 固定种子（1.12.0 批次种子，结果可复现）
+    std::uniform_int_distribution<int> pick(0, n - 1);
+
+    long long bestCnt = -1;
+    Eigen::Matrix<double, 10, 1> bestTheta = Eigen::Matrix<double, 10, 1>::Zero();
+    for (long long t = 0; t < trials; ++t) {
+        int s9[9];
+        bool sampled = true;
+        for (int k = 0; k < 9 && sampled; ++k) {
+            bool uniq = false;
+            for (int r = 0; r < 64 && !uniq; ++r) {
+                const int v = pick(rng);
+                uniq = true;
+                for (int j = 0; j < k; ++j) {
+                    if (s9[j] == v) {
+                        uniq = false;
+                        break;
+                    }
+                }
+                if (uniq)
+                    s9[k] = v;
+            }
+            if (!uniq)
+                sampled = false;
+        }
+        if (!sampled)
+            continue;
+        Eigen::MatrixXd A(9, 10);
+        for (int r = 0; r < 9; ++r)
+            A.row(r) = designRow((*clean)[(size_t)s9[r]]);
+        Eigen::Matrix<double, 10, 1> th;
+        if (!solveQuadric(A, th))
+            continue;
+        unpack(th);
+        long long cnt = 0;
+        for (int i = 0; i < n; ++i) {
+            const Eigen::Vector3d p((*clean)[(size_t)i].x, (*clean)[(size_t)i].y,
+                                    (*clean)[(size_t)i].z);
+            const double dist = sampson(p);
+            if (std::isfinite(dist) && dist <= threshold)
+                ++cnt;
+        }
+        if (cnt > bestCnt) {   // 平局保持先到（确定序）
+            bestCnt = cnt;
+            bestTheta = th;
+        }
+    }
+    if (bestCnt < 9)
+        return ALGO_ERR_EMPTY;   // 全部候选退化（样本点自身残差恒 0，正常 cnt >= 9）
+
+    // 阶段 2：内点代数最小二乘再解 + 重算内点（两轮；退化/内点减少 → 沿用上一轮）
+    auto collectInliers = [&](const Eigen::Matrix<double, 10, 1>& th,
+                              std::vector<int>& outIdx) {
+        unpack(th);
+        for (int i = 0; i < n; ++i) {
+            const Eigen::Vector3d p((*clean)[(size_t)i].x, (*clean)[(size_t)i].y,
+                                    (*clean)[(size_t)i].z);
+            const double dist = sampson(p);
+            if (std::isfinite(dist) && dist <= threshold)
+                outIdx.push_back(i);
+        }
+    };
+    Eigen::Matrix<double, 10, 1> theta = bestTheta;
+    std::vector<int> inl;
+    collectInliers(theta, inl);
+    for (int round = 0; round < 2 && (int)inl.size() >= 9; ++round) {
+        Eigen::MatrixXd A((Eigen::Index)inl.size(), 10);
+        for (size_t r = 0; r < inl.size(); ++r)
+            A.row((Eigen::Index)r) = designRow((*clean)[(size_t)inl[r]]);
+        Eigen::Matrix<double, 10, 1> th2;
+        if (!solveQuadric(A, th2))
+            break;   // 精化退化（内点共面等）→ 沿用上一轮
+        std::vector<int> inl2;
+        collectInliers(th2, inl2);
+        if ((int)inl2.size() < (int)inl.size())
+            break;   // 精化后内点减少 → 沿用上一轮
+        theta = th2;
+        inl = std::move(inl2);
+    }
+    if ((int)inl.size() < 9)
+        return ALGO_ERR_EMPTY;
+
+    coeffs.assign(10, 0.0f);
+    for (int i = 0; i < 10; ++i)
+        coeffs[(size_t)i] = (float)theta[i];
+
+    inlierIdx.reserve(inl.size());
+    for (int i : inl)
+        inlierIdx.push_back(global[(size_t)i]);   // clean 行 → 原始行号
+    return ALGO_OK;
+}
+
+// 只显式实例化本 TU 新增的成员；其余成员的实例化留在 CloudProcessor.cpp。
 template int CloudProcessorImpl<pcl::PointXYZ>::fitPlaneConstrained(
     const CloudConstPtr&, bool, double, std::vector<float>&, std::vector<int>&);
 template int CloudProcessorImpl<pcl::PointXYZI>::fitPlaneConstrained(
@@ -730,6 +927,13 @@ template int CloudProcessorImpl<pcl::PointXYZ>::fitEllipsoidRansac(
 template int CloudProcessorImpl<pcl::PointXYZI>::fitEllipsoidRansac(
     const CloudConstPtr&, double, std::vector<float>&, std::vector<int>&);
 template int CloudProcessorImpl<pcl::PointXYZRGB>::fitEllipsoidRansac(
+    const CloudConstPtr&, double, std::vector<float>&, std::vector<int>&);
+
+template int CloudProcessorImpl<pcl::PointXYZ>::fitQuadricSurface(
+    const CloudConstPtr&, double, std::vector<float>&, std::vector<int>&);
+template int CloudProcessorImpl<pcl::PointXYZI>::fitQuadricSurface(
+    const CloudConstPtr&, double, std::vector<float>&, std::vector<int>&);
+template int CloudProcessorImpl<pcl::PointXYZRGB>::fitQuadricSurface(
     const CloudConstPtr&, double, std::vector<float>&, std::vector<int>&);
 
 } // namespace shapely

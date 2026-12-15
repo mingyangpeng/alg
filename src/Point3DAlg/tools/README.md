@@ -25,29 +25,29 @@ ComUI 插件的硬约束（`docs/THIRD_PARTY_OPS.md` §9）决定键盘交互不
 |---|---|
 | `Point3DAlg_Regist.h/.cpp` | **配准算法层**（纯函数、零 UI），编进 `Point3DAlg.dll`，ComUI 节点复用 |
 | `Point3DAlg_RegistTool.cpp` | **配准交互工具**（PCLVisualizer + 键盘），独立 exe |
-| `Point3DAlg_RegistTest.cpp` | 配准算法层单元测试（无 UI，26 项 check） |
+| `Point3DAlg_RegistTest.cpp` | 配准算法层单元测试（无 UI，46 项 check） |
 | `Point3DAlg_DomeFit.h/.cpp` | **拱形球顶 bump 拟合**（纯函数）：基面 → 聚类 → 球拟合 → 高度，编进 `Point3DAlg.dll` |
-| `Point3DAlg_DomeFitTest.cpp` | 球顶拟合测试（合成自检注册 ctest；带 PLY 参数 = 真实数据对照基准） |
-| `Point3DAlg_SickSynthTest.cpp` | SICK 拼接合成回归（自造平面布局 .dat：单机列映射 / 多相机交织 / 偏移对齐 / FOV 框坐标，注册 ctest） |
+| `Point3DAlg_DomeFitTest.cpp` | 球顶拟合测试（合成自检；带 PLY 参数 = 真实数据对照基准。源码在，`tools/` 被 GLOB 排除，未编入构建） |
+| `Point3DAlg_SickSynthTest.cpp` | SICK 拼接合成回归（自造平面布局 .dat：单机列映射 / 多相机交织 / 偏移对齐 / FOV 框坐标，未编入构建） |
 | `Point3DAlg_FitUtil.h` | 量测数值内核（MedianOf / FitPlaneZ，header-only，DomeFit 与 RegionPlane 共用） |
 | `Point3DAlg_RegionPlane.h/.cpp` | **ROI 平面量测**（纯函数）：稳健平面拟合 → 高度/平面度 PV/σ，台阶差=两 ROI 高度相减 |
-| `Point3DAlg_RegionPlaneTest.cpp` | 平面量测测试（水平/倾斜/台阶/混台阶 20% minority/边界，19 项 check，注册 ctest） |
+| `Point3DAlg_RegionPlaneTest.cpp` | 平面量测测试（水平/倾斜/台阶/混台阶 20% minority/边界，19 项 check，未编入构建） |
 | `Point3DAlg_CloudDiff.h/.cpp` | **点云高度差对比**（纯函数）：栅格 z 中位 → 逐格差值统计 + 超差判定 + 差值点云；可选 XY 粗对齐（格域 RMS 搜索 + 重叠 70% 门槛） |
-| `Point3DAlg_CloudDiffTest.cpp` | 高度差测试（31 项 check，注册 ctest） |
+| `Point3DAlg_CloudDiffTest.cpp` | 高度差测试（31 项 check，未编入构建） |
 | `Point3DAlg_CircleFit.h/.cpp` | **圆/孔位量测**（纯函数）：高度切片 → 聚类 → Kåsa 圆拟合（圆心/孔径/RMS），FitCircle2D 支持独立轮廓点 |
-| `Point3DAlg_CircleFitTest.cpp` | 圆量测测试（19 项 check，注册 ctest） |
+| `Point3DAlg_CircleFitTest.cpp` | 圆量测测试（19 项 check，未编入构建） |
 | `Point3DAlg_Profile.h/.cpp` | **轮廓截面量测**（纯函数）：线段带内投影 → 弧长分格 z 中位 → 剖面点列 + 台阶落差 max_step |
-| `Point3DAlg_ProfileTest.cpp` | 轮廓截面测试（22 项 check，注册 ctest） |
+| `Point3DAlg_ProfileTest.cpp` | 轮廓截面测试（22 项 check，未编入构建） |
 | `Point3DAlg_BumpReport.h/.cpp` | **bump 全参数报表**（纯函数）：高度+截面直径+共面性偏差+NG 位一体（DomeFit×CircleFit 组合） |
-| `Point3DAlg_BumpReportTest.cpp` | bump 报表测试（28 项 check，注册 ctest） |
+| `Point3DAlg_BumpReportTest.cpp` | bump 报表测试（28 项 check，未编入构建） |
 
 ## 构建与运行
 
 ```bash
 cmake --build build --config Release --target Point3DAlg_RegistTool
-./build/output/Release/Point3DAlg_RegistTool.exe                      # 内置演示
-./build/output/Release/Point3DAlg_RegistTool.exe src.ply dst.ply      # 真实数据
-./build/output/Release/Point3DAlg_RegistTest.exe                      # 算法层自测
+./output/Point3DAlg_RegistTool.exe                      # 内置演示
+./output/Point3DAlg_RegistTool.exe src.ply dst.ply      # 真实数据
+./output/Point3DAlg_RegistTest.exe                      # 算法层自测
 ```
 
 支持 `.ply` / `.pcd`；`.txt` / `.xyz` 取前三列。
@@ -116,13 +116,13 @@ cmake --build build --config Release --target Point3DAlg_RegistTool
 4. P 保存，把打印的 init_transform 值粘进 ComUI 节点
 ```
 
-## 算法验证结果（26 项 check 全过）
+## 算法验证结果（46 项 check 全过）
 
 | 验证项 | 结果 |
 |---|---|
 | 会话基础操作（平移/旋转/绕点旋转/复位/策略切换） | 全部正确（含绕指定点旋转中心不动的验证） |
 | 变换文件往返（4×4 / 扁平格式） | 误差 < 1e-6 |
-| 6 种策略均可运行 | fitness > 0，无崩溃 |
+| 10 种策略均可运行 | fitness > 0，无崩溃 |
 | **PCA 绝对精度** | **err < 1e-4（精确命中真值）** |
 | 近初值 ICP | 相对单位阵初值误差下降 37%（0.69 → 0.43） |
 

@@ -2711,6 +2711,181 @@ bool CloudProcessorImpl<PointT>::registMultiscaleICP(const CloudConstPtr& source
     return false;
 }
 
+// ---------------- regist：稳健 ICP（1.11.0 新增，自研） ----------------
+// Open3D robust kernel ICP 口径：对应距离经 Huber/Tukey 稳健核软加权，
+// 权重过低的对应点当轮剔除后再做 SVD 刚体求解。PCL 1.15.1 无 ICP 稳健核
+// 直挂件（TransformationEstimationPointToPlaneWeighted 仅 LM+固定权重向量、
+// 无 Huber/Tukey 开关；CorrespondenceRejector* 是硬截断无软权重），
+// 故按 Open3D 语义手写迭代：KNN 对应 → 中位距离截断 → 核权重 → 剔除
+// → SVD → 更新。每轮独立重建对应（不累积权重）。
+template <typename PointT>
+bool CloudProcessorImpl<PointT>::registICPRobust(const CloudConstPtr& source,
+                                                 const CloudConstPtr& target,
+                                                 double max_dist, int kernel,
+                                                 double median_factor,
+                                                 float out_transform[16],
+                                                 const float* init_transform,
+                                                 int max_iteration)
+{
+    if (!source || !target || source->empty() || target->empty())
+        return false;
+    if (kernel != 0 && kernel != 1)
+        return false;
+    if (!(max_dist > 0.0))
+        return false;
+    const double mf = (median_factor > 0.0) ? median_factor : 3.0;
+    const int maxIt = (max_iteration > 0) ? max_iteration : 60;
+
+    // 初值（行主序 float[16] → Eigen 4x4；nullptr = 单位阵）
+    Eigen::Matrix4f T = Eigen::Matrix4f::Identity();
+    if (init_transform) {
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                T(r, c) = init_transform[r * 4 + c];
+        if (!T.allFinite())
+            return false;
+    }
+
+    // 有限点索引（与 registICP 系列入口剔除口径一致：非有限点不参与）
+    std::vector<int> srcIdx;
+    srcIdx.reserve(source->size());
+    for (size_t i = 0; i < source->size(); ++i) {
+        const auto& p = (*source)[i];
+        if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z))
+            srcIdx.push_back((int)i);
+    }
+    if (srcIdx.size() < 6)
+        return false;
+
+    pcl::KdTreeFLANN<PointT> tree;
+    tree.setInputCloud(target);
+
+    pcl::PointCloud<PointT> srcT;                 // 当前变换后的 source 副本
+    const double sqMax = max_dist * max_dist;
+    float prevRmse = -1.0f;
+
+    for (int it = 0; it < maxIt; ++it) {
+        // 1) 变换 source 到当前位姿
+        srcT.resize(srcIdx.size());
+        for (size_t j = 0; j < srcIdx.size(); ++j) {
+            const auto& p = (*source)[srcIdx[j]];
+            PointT q{};
+            q.x = T(0, 0) * p.x + T(0, 1) * p.y + T(0, 2) * p.z + T(0, 3);
+            q.y = T(1, 0) * p.x + T(1, 1) * p.y + T(1, 2) * p.z + T(1, 3);
+            q.z = T(2, 0) * p.x + T(2, 1) * p.y + T(2, 2) * p.z + T(2, 3);
+            srcT[j] = q;
+        }
+
+        // 2) KNN 对应（max_dist 硬截断 + 记录欧氏距离）
+        std::vector<double> dists;
+        std::vector<int> sIdx, tIdx;
+        dists.reserve(srcT.size());
+        sIdx.reserve(srcT.size());
+        tIdx.reserve(srcT.size());
+        std::vector<int> nn;
+        std::vector<float> nd;
+        for (size_t j = 0; j < srcT.size(); ++j) {
+            nn.clear();
+            nd.clear();
+            if (tree.nearestKSearch(srcT[j], 1, nn, nd) <= 0)
+                continue;
+            if (nd.empty() || nd[0] > sqMax)   // PCL 返回平方距离
+                continue;
+            // 存 srcT 的下标（当前位姿点）：本轮 dT 是「当前位姿 → 目标」的增量，
+            // 若改用原始 source 点会把整体变换误当增量左乘累积，迭代退化为不动点。
+            sIdx.push_back((int)j);
+            tIdx.push_back(nn[0]);
+            dists.push_back(std::sqrt((double)nd[0]));
+        }
+        if (dists.size() < 6)
+            return false;   // 内点不足，无法约束刚体变换
+
+        // 3) 中位距离 → 截断阈值（median_factor × 中位）
+        std::vector<double> sorted(dists);
+        std::sort(sorted.begin(), sorted.end());
+        const double med = sorted[sorted.size() / 2];
+        const double cut = mf * med;
+        if (!(cut > 0.0))
+            return false;
+
+        // 4) Huber / Tukey 权重（Open3D robust kernel 口径：
+        //    Huber:  w = 1 (d<=δ) / δ/d (d>δ)；Tukey: w = (1-(d/c)^2)^2 (d<=c) / 0）
+        std::vector<double> weights(dists.size());
+        for (size_t j = 0; j < dists.size(); ++j) {
+            const double d = dists[j];
+            if (kernel == 0) {   // Huber：δ = cut（中位距离 × median_factor）
+                weights[j] = (d <= cut) ? 1.0 : cut / d;
+            } else {             // Tukey：c = cut；d > c 权重 0（本轮剔除）
+                const double x = d / cut;
+                weights[j] = (d <= cut) ? (1.0 - x * x) * (1.0 - x * x) : 0.0;
+            }
+        }
+
+        // 5) 汇集有效对应（Tukey 权重 0 剔除；Huber 恒 >0 全保留）
+        int nUse = 0;
+        Eigen::Vector3d cSrc = Eigen::Vector3d::Zero();
+        Eigen::Vector3d cTgt = Eigen::Vector3d::Zero();
+        double wSum = 0.0;
+        for (size_t j = 0; j < weights.size(); ++j) {
+            if (weights[j] <= 0.0)
+                continue;
+            // 用当前位姿点（srcT）而非原始 source 点：dT 是增量变换
+            const auto& ps = srcT[sIdx[j]];
+            const auto& pt = (*target)[tIdx[j]];
+            cSrc += weights[j] * Eigen::Vector3d(ps.x, ps.y, ps.z);
+            cTgt += weights[j] * Eigen::Vector3d(pt.x, pt.y, pt.z);
+            wSum += weights[j];
+            ++nUse;
+        }
+        if (nUse < 6 || !(wSum > 0.0))
+            return false;
+        cSrc /= wSum;
+        cTgt /= wSum;
+
+        // 6) 加权 SVD 刚体求解（Kabsch）：H = Σ w·(ps−cSrc)(pt−cTgt)^T
+        Eigen::Matrix3d H = Eigen::Matrix3d::Zero();
+        double rmseSum = 0.0;
+        for (size_t j = 0; j < weights.size(); ++j) {
+            if (weights[j] <= 0.0)
+                continue;
+            // 用当前位姿点（srcT）而非原始 source 点：dT 是增量变换
+            const auto& ps = srcT[sIdx[j]];
+            const auto& pt = (*target)[tIdx[j]];
+            const Eigen::Vector3d a = Eigen::Vector3d(ps.x, ps.y, ps.z) - cSrc;
+            const Eigen::Vector3d b = Eigen::Vector3d(pt.x, pt.y, pt.z) - cTgt;
+            H += weights[j] * (a * b.transpose());
+            rmseSum += weights[j] * dists[j] * dists[j];
+        }
+        const Eigen::JacobiSVD<Eigen::Matrix3d> svd(H, Eigen::ComputeFullU | Eigen::ComputeFullV);
+        Eigen::Matrix3d R = svd.matrixV() * svd.matrixU().transpose();
+        if (R.determinant() < 0.0) {   // 反射校正（刚体约束）
+            Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
+            D(2, 2) = -1.0;
+            R = svd.matrixV() * D * svd.matrixU().transpose();
+        }
+        Eigen::Matrix4d Td = Eigen::Matrix4d::Identity();
+        Td.topLeftCorner<3, 3>() = R;
+        Td.topRightCorner<3, 1>() = cTgt - R * cSrc;
+
+        // 7) 收敛判定：RMSE 相对变化 < 1e-6
+        const float rmse = (float)std::sqrt(rmseSum / wSum);
+        const bool converged = (prevRmse >= 0.0f) &&
+            (std::fabs(prevRmse - rmse) <= 1e-6 * std::max(prevRmse, 1e-6f));
+        prevRmse = rmse;
+
+        // 累积变换：p_tgt = T_new · T_old · p_src（行主序乘法）
+        Eigen::Matrix4f dT;
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                dT(r, c) = (float)Td(r, c);
+        T = dT * T;
+        if (converged)
+            break;
+    }
+
+    return matToArray(T, out_transform);
+}
+
 // ---------------- tree ----------------
 
 template <typename PointT>
